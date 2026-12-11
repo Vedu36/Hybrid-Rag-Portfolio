@@ -9,6 +9,14 @@ contracts.
 > **Status: bootstrap.** This repository currently contains the engineering
 > foundation and documentation only. No MCP server, agent workflow, LLM
 > integration, evaluation harness, or benchmark result is implemented yet.
+>
+> **Portfolio demo.** `portfolio/` (Next.js) and `backend/` (FastAPI) contain a
+> working AI engineer portfolio with a retrieval-grounded, streaming assistant,
+> an LLM gateway with model routing, a version-aware cache, and a measured cache
+> benchmark (`backend/evals/cache_bench_*.json`). It is a separate demonstration
+> application, not the OpenMCP MCP platform. See
+> [`portfolio/README.md`](portfolio/README.md) and
+> [`backend/README.md`](backend/README.md).
 
 ## Why OpenMCP
 
@@ -67,8 +75,10 @@ that the import path and tooling work.
 ```text
 .
 ├── .opencode/          # OpenCode skills, agents, commands, and policy
+├── backend/            # FastAPI AI service for the portfolio demo
 ├── benchmarks/         # Benchmark workspace and methodology notes
-├── docs/               # Documentation index
+├── docs/               # Documentation index and ADRs
+├── portfolio/          # Next.js portfolio demo
 ├── src/openmcp/        # Python package (bootstrap only)
 ├── tests/              # Automated tests
 ├── .env.example        # Local environment placeholders; no secrets

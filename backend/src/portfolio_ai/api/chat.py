@@ -1,0 +1,54 @@
+"""Streaming chat route."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
+
+from portfolio_ai.api.deps import get_orchestrator, require_service_token
+from portfolio_ai.api.sse import encode_sse
+from portfolio_ai.llm import ProviderError
+from portfolio_ai.orchestrator import AssistantOrchestrator
+from portfolio_ai.schemas import ChatRequest
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+@router.post("/chat", dependencies=[Depends(require_service_token)])
+async def chat(
+    payload: ChatRequest,
+    request: Request,
+    orchestrator: Annotated[AssistantOrchestrator, Depends(get_orchestrator)],
+) -> StreamingResponse:
+    async def events() -> AsyncIterator[bytes]:
+        try:
+            async for event in orchestrator.stream(payload):
+                if await request.is_disconnected():
+                    break
+                yield encode_sse(event)
+        except ProviderError as exc:
+            yield encode_sse({"type": "error", "message": str(exc)})
+        except Exception:
+            logger.exception("Unhandled chat stream failure")
+            yield encode_sse(
+                {
+                    "type": "error",
+                    "message": "The AI backend failed unexpectedly. Check the service logs.",
+                }
+            )
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

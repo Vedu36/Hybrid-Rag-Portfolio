@@ -1,0 +1,269 @@
+{
+  "measuredAt": "2026-12-10T12:29:55+00:00",
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.16",
+    "cacheEndpoint": "http://127.0.0.1:58079",
+    "backendName": "upstash",
+    "note": "Local Docker redis:7-alpine behind hiett/serverless-redis-http, not a live Upstash account."
+  },
+  "settings": {
+    "prefix": "bench",
+    "exactTtlSeconds": 900,
+    "semanticThreshold": 0.93,
+    "semanticMaxEntries": 200,
+    "embeddingModel": "BAAI/bge-small-en-v1.5"
+  },
+  "roundTripLatency": {
+    "set": {
+      "samples": 100,
+      "meanMs": 3.953,
+      "p50Ms": 3.666,
+      "p95Ms": 4.749,
+      "maxMs": 13.985
+    },
+    "get": {
+      "samples": 100,
+      "meanMs": 3.808,
+      "p50Ms": 3.719,
+      "p95Ms": 4.655,
+      "maxMs": 5.377
+    }
+  },
+  "exactCache": {
+    "requests": 30,
+    "hits": 30,
+    "misses": 0,
+    "hitRate": 1.0,
+    "lookup": {
+      "samples": 30,
+      "meanMs": 3.881,
+      "p50Ms": 3.724,
+      "p95Ms": 4.575,
+      "maxMs": 4.704
+    }
+  },
+  "semanticCache": {
+    "stored": 6,
+    "paraphraseQueries": 6,
+    "paraphraseHits": 2,
+    "paraphraseHitRate": 0.3333,
+    "paraphrases": [
+      {
+        "original": "Which repository is about a SQL retrieval-augmented chatbot?",
+        "paraphrase": "Which repo covers a SQL RAG chatbot?",
+        "bestSimilarity": 0.8801,
+        "servedAnswerFor": null,
+        "hit": false
+      },
+      {
+        "original": "Which repository implements super resolution with a GAN?",
+        "paraphrase": "Which project does super resolution using a generative adversarial network?",
+        "bestSimilarity": 0.8986,
+        "servedAnswerFor": null,
+        "hit": false
+      },
+      {
+        "original": "Which repository is an agentic MLOps pipeline for breast cancer prediction?",
+        "paraphrase": "Which repo contains an agentic MLOps pipeline for breast cancer?",
+        "bestSimilarity": 0.9157,
+        "servedAnswerFor": null,
+        "hit": false
+      },
+      {
+        "original": "Which repository uses an SVM for breast cancer prediction?",
+        "paraphrase": "Which project predicts breast cancer with an SVM?",
+        "bestSimilarity": 0.9154,
+        "servedAnswerFor": null,
+        "hit": false
+      },
+      {
+        "original": "Which repository is the OpenMCP tool integration platform?",
+        "paraphrase": "Which repository is the OpenMCP tool integration platform?",
+        "bestSimilarity": 1.0,
+        "servedAnswerFor": "Which repository",
+        "hit": true
+      },
+      {
+        "original": "Which repository builds an emotional intelligence chatbot?",
+        "paraphrase": "Which repo is an emotional intelligence chatbot?",
+        "bestSimilarity": 0.9544,
+        "servedAnswerFor": "Which repository",
+        "hit": true
+      }
+    ],
+    "unrelatedQueries": 6,
+    "unrelatedHits": 0,
+    "unrelated": [
+      {
+        "question": "What is the capital of Portugal?",
+        "bestSimilarity": 0.3604,
+        "servedAnswerFor": null,
+        "hit": false
+      },
+      {
+        "question": "How do I bake sourdough bread?",
+        "bestSimilarity": 0.4229,
+        "servedAnswerFor": null,
+        "hit": false
+      },
+      {
+        "question": "What year did the Berlin Wall fall?",
+        "bestSimilarity": 0.3703,
+        "servedAnswerFor": null,
+        "hit": false
+      },
+      {
+        "question": "Recommend a good hiking trail in Norway.",
+        "bestSimilarity": 0.4528,
+        "servedAnswerFor": null,
+        "hit": false
+      },
+      {
+        "question": "How does photosynthesis work in plants?",
+        "bestSimilarity": 0.4422,
+        "servedAnswerFor": null,
+        "hit": false
+      },
+      {
+        "question": "What is the boiling point of mercury?",
+        "bestSimilarity": 0.4259,
+        "servedAnswerFor": null,
+        "hit": false
+      }
+    ],
+    "thresholdSweep": [
+      {
+        "threshold": 0.8,
+        "paraphraseHits": 6,
+        "paraphraseHitRate": 1.0,
+        "unrelatedFalsePositives": 0
+      },
+      {
+        "threshold": 0.85,
+        "paraphraseHits": 6,
+        "paraphraseHitRate": 1.0,
+        "unrelatedFalsePositives": 0
+      },
+      {
+        "threshold": 0.9,
+        "paraphraseHits": 4,
+        "paraphraseHitRate": 0.6667,
+        "unrelatedFalsePositives": 0
+      },
+      {
+        "threshold": 0.93,
+        "paraphraseHits": 2,
+        "paraphraseHitRate": 0.3333,
+        "unrelatedFalsePositives": 0
+      },
+      {
+        "threshold": 0.95,
+        "paraphraseHits": 2,
+        "paraphraseHitRate": 0.3333,
+        "unrelatedFalsePositives": 0
+      },
+      {
+        "threshold": 0.97,
+        "paraphraseHits": 1,
+        "paraphraseHitRate": 0.1667,
+        "unrelatedFalsePositives": 0
+      }
+    ]
+  },
+  "retrievalCache": {
+    "uniqueKeys": 20,
+    "requests": 100,
+    "hits": 100,
+    "hitRate": 1.0
+  },
+  "stampede": {
+    "concurrentRequests": 40,
+    "leaders": 1,
+    "completedWithValue": 40,
+    "elapsedMs": 912.53,
+    "stampedeWaits": 39
+  },
+  "invalidation": {
+    "trials": [
+      {
+        "keysSeededPerDependency": 60,
+        "keysDeleted": 98,
+        "invalidationLatencyMs": 25.391,
+        "versionChanged": true,
+        "staleReads": 0,
+        "unrelatedDependencySurvived": true
+      },
+      {
+        "keysSeededPerDependency": 60,
+        "keysDeleted": 60,
+        "invalidationLatencyMs": 11.307,
+        "versionChanged": true,
+        "staleReads": 0,
+        "unrelatedDependencySurvived": true
+      },
+      {
+        "keysSeededPerDependency": 60,
+        "keysDeleted": 60,
+        "invalidationLatencyMs": 19.473,
+        "versionChanged": true,
+        "staleReads": 0,
+        "unrelatedDependencySurvived": true
+      }
+    ],
+    "invalidationLatency": {
+      "samples": 3,
+      "meanMs": 18.724,
+      "p50Ms": 19.473,
+      "p95Ms": 25.391,
+      "maxMs": 25.391
+    }
+  },
+  "usageSimulation": {
+    "requests": 60,
+    "cacheHits": 54,
+    "hitRate": 0.9,
+    "generationCalls": 6,
+    "callsAvoided": 54,
+    "tokensAvoided": 57240,
+    "estimatedCostUsd": null,
+    "priceConfigured": false,
+    "assumptions": {
+      "promptTokensPerAnswer": 900,
+      "completionTokensPerAnswer": 160,
+      "note": "Synthetic prompt budget for accounting only; not a measured LLM call."
+    }
+  },
+  "cacheStats": {
+    "backend": "upstash",
+    "hits": {
+      "answer-exact": 87,
+      "latency": 100,
+      "retrieval": 100,
+      "semantic": 2,
+      "stampede": 79
+    },
+    "misses": {
+      "answer-exact": 186,
+      "semantic": 10,
+      "stampede": 6
+    },
+    "hitRate": {
+      "answer-exact": 0.3187,
+      "latency": 1.0,
+      "retrieval": 1.0,
+      "semantic": 0.1667,
+      "stampede": 0.9294
+    },
+    "overallHitRate": 0.6456,
+    "sets": 505,
+    "errors": 0,
+    "invalidations": 3,
+    "invalidatedKeys": 218,
+    "stampedeWaits": 39,
+    "lastInvalidationMs": 19.45,
+    "lastInvalidatedAt": "2026-12-10T12:30:06.991+00:00",
+    "lastError": null,
+    "prefix": "bench"
+  }
+}

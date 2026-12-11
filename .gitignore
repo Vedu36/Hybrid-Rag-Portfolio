@@ -1,0 +1,57 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Agent checkpoint databases (per-machine state)
+.agent_state/
+
+# Credentials and local data
+*.pem
+*.key
+*.p12
+id_rsa*
+.netrc
+credentials*.json
+*.sqlite
+*.sqlite3
+
+# Logs and temporary files
+*.log
+*.tmp
+benchmarks/.tmp/
+
+# Raw benchmark artifacts; commit summaries and environment records instead.
+benchmarks/results/**/raw.*
+benchmarks/results/**/*.jsonl
+
+# IDE and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

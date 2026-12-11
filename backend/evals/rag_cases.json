@@ -1,0 +1,30 @@
+{
+  "name": "github-portfolio-v1",
+  "description": "Document-level retrieval cases for the public GitHub sources. Expected values are rag_documents.external_id.",
+  "cases": [
+    {
+      "question": "Which repository is about a SQL retrieval-augmented chatbot?",
+      "expectedDocuments": ["github:SQL_RAG_ChatBot"]
+    },
+    {
+      "question": "Which repository implements super resolution with a GAN?",
+      "expectedDocuments": ["github:Super-Resolution-Using-GAN"]
+    },
+    {
+      "question": "Which repository is an agentic MLOps pipeline for breast cancer prediction?",
+      "expectedDocuments": ["github:Breast-Cancer-Diagnosis-Prediction-with-MLOPs-Pipeline"]
+    },
+    {
+      "question": "Which repository uses an SVM for breast cancer prediction?",
+      "expectedDocuments": ["github:Breast-Cancer-Prediction-using-SVM"]
+    },
+    {
+      "question": "Which repository is the OpenMCP tool integration platform?",
+      "expectedDocuments": ["github:Open-MCP-Tool-Integration-Platform"]
+    },
+    {
+      "question": "Which repository builds an emotional intelligence chatbot?",
+      "expectedDocuments": ["github:Emotional-Intelligence-Chatbot"]
+    }
+  ]
+}

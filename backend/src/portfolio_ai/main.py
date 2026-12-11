@@ -1,0 +1,262 @@
+"""FastAPI application factory and lifespan wiring."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from typing import Any
+
+import httpx
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from portfolio_ai.agent.checkpoints import (
+    AgentCheckpointError,
+    CheckpointConfig,
+    open_checkpointer,
+)
+from portfolio_ai.agent.classifier import IntentClassifier
+from portfolio_ai.agent.context import ContextWindowManager
+from portfolio_ai.agent.graph import build_agent_graph
+from portfolio_ai.agent.memory import MemoryManager
+from portfolio_ai.agent.nodes import AgentRuntime
+from portfolio_ai.agent.repository import PostgresMemoryStore
+from portfolio_ai.agent.router import RouteResolver
+from portfolio_ai.agent.session import SessionSigner
+from portfolio_ai.agent.tools import ToolExecutor, build_default_tools
+from portfolio_ai.api import agent as agent_api
+from portfolio_ai.api import chat as chat_api
+from portfolio_ai.api import gateway as gateway_api
+from portfolio_ai.api import ops as ops_api
+from portfolio_ai.api import rag as rag_api
+from portfolio_ai.api import webhooks as webhooks_api
+from portfolio_ai.cache import TTLCache
+from portfolio_ai.config import Settings
+from portfolio_ai.content import ContentStore
+from portfolio_ai.gateway.cache import build_cache_registry
+from portfolio_ai.gateway.resilience import CircuitBreakerRegistry
+from portfolio_ai.gateway.routing import ModelRouter
+from portfolio_ai.gateway.usage import PriceRates, UsageLedger
+from portfolio_ai.llm import LlmGateway
+from portfolio_ai.memory import ConversationStore
+from portfolio_ai.orchestrator import AssistantOrchestrator
+from portfolio_ai.rag.service import RagService, RagServiceError
+from portfolio_ai.retrieval import RetrievedChunk
+
+logger = logging.getLogger(__name__)
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> FastAPI:
+    resolved = settings or Settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        stack = AsyncExitStack()
+        await stack.__aenter__()
+        content = ContentStore.from_file(resolved.content_file)
+        cache: TTLCache[list[RetrievedChunk]] = TTLCache(
+            ttl_seconds=resolved.cache_ttl_seconds,
+            max_entries=resolved.cache_max_entries,
+        )
+        memory = ConversationStore(
+            max_conversations=resolved.max_conversations,
+            ttl_seconds=resolved.conversation_ttl_seconds,
+            max_messages=resolved.max_conversation_messages,
+        )
+        cache_registry = build_cache_registry(
+            prefix=resolved.cache_key_prefix,
+            backend=resolved.cache_backend,
+            upstash_url=resolved.upstash_redis_rest_url,
+            upstash_token=resolved.upstash_redis_rest_token,
+            lock_ttl_seconds=resolved.cache_lock_ttl_seconds,
+            transport=transport,
+        )
+        usage = UsageLedger(daily_token_budget=resolved.gateway_daily_token_budget)
+        router = ModelRouter(resolved)
+        breakers = CircuitBreakerRegistry()
+        gateway = LlmGateway(
+            resolved,
+            transport=transport,
+            cache=cache_registry,
+            usage=usage,
+            router=router,
+            breakers=breakers,
+        )
+        rag: RagService | None = None
+        if resolved.rag_configured:
+            try:
+                rag = RagService.from_settings(
+                    resolved,
+                    github_username=content.snapshot.site.github_username,
+                    transport=transport,
+                    cache=cache_registry,
+                    usage=usage,
+                )
+                rag.open()
+            except (RagServiceError, ValueError) as exc:
+                logger.warning("Hybrid RAG is unavailable at startup: %s", exc)
+                rag = None
+
+        orchestrator = AssistantOrchestrator(
+            content=content,
+            cache=cache,
+            memory=memory,
+            gateway=gateway,
+            settings=resolved,
+            rag=rag,
+        )
+
+        agent_runtime: AgentRuntime | None = None
+        agent_graph: Any = None
+        agent_signer: SessionSigner | None = None
+        agent_memory: MemoryManager | None = None
+        if resolved.agent_configured and resolved.agent_session_secret is not None:
+            agent_signer = SessionSigner(
+                resolved.agent_session_secret,
+                ttl_seconds=resolved.agent_session_ttl_seconds,
+            )
+            if resolved.agent_memory_configured and rag is not None:
+                agent_memory = MemoryManager(
+                    PostgresMemoryStore(rag.repository.pool),
+                    rag.embeddings,
+                    top_k=resolved.agent_memory_top_k,
+                    min_score=resolved.agent_memory_min_score,
+                )
+            runtime = AgentRuntime(
+                settings=resolved,
+                content=content,
+                gateway=gateway,
+                memory=agent_memory,
+                executor=ToolExecutor(
+                    build_default_tools(content, rag),
+                    max_calls=resolved.agent_max_tool_calls,
+                    timeout_seconds=resolved.agent_tool_timeout_seconds,
+                    max_chars=resolved.agent_tool_max_chars,
+                ),
+                context=ContextWindowManager(
+                    token_budget=resolved.agent_context_token_budget,
+                    tool_max_chars=resolved.agent_tool_max_chars,
+                ),
+                classifier=IntentClassifier(),
+                resolver=RouteResolver(),
+            )
+            checkpoint = CheckpointConfig(
+                backend=resolved.agent_checkpoint_backend,
+                sqlite_path=resolved.agent_checkpoint_path,
+                postgres_dsn=resolved.agent_checkpoint_dsn or resolved.supabase_db_url,
+            )
+            try:
+                checkpointer = await stack.enter_async_context(open_checkpointer(checkpoint))
+                agent_graph = build_agent_graph(runtime, checkpointer)
+                agent_runtime = runtime
+            except AgentCheckpointError as exc:
+                logger.warning("Agent checkpoints unavailable; agents disabled: %s", exc)
+
+        app.state.settings = resolved
+        app.state.content = content
+        app.state.cache = cache
+        app.state.memory = memory
+        app.state.gateway = gateway
+        app.state.gateway_router = router
+        app.state.gateway_breakers = breakers
+        app.state.usage = usage
+        app.state.price_rates = PriceRates(
+            input_per_million=resolved.groq_price_input_per_million,
+            output_per_million=resolved.groq_price_output_per_million,
+        )
+        app.state.cache_registry = cache_registry
+        app.state.orchestrator = orchestrator
+        app.state.rag = rag
+        app.state.agent_runtime = agent_runtime
+        app.state.agent_graph = agent_graph
+        app.state.agent_signer = agent_signer
+        app.state.agent_memory = agent_memory
+        app.state.webhook_secret = resolved.github_webhook_secret
+
+        reconcile_task: asyncio.Task[None] | None = None
+        if rag is not None and resolved.rag_reconcile_interval_seconds > 0:
+            reconcile_task = asyncio.create_task(
+                _reconcile_loop(rag, resolved.rag_reconcile_interval_seconds)
+            )
+
+        logger.info(
+            "portfolio-ai ready: provider=%s model=%s content=%s projects=%d chunks=%d "
+            "rag=%s cache=%s reconcile=%s",
+            resolved.ai_provider,
+            resolved.model,
+            content.source,
+            len(content.snapshot.projects),
+            len(content.chunks),
+            "configured" if rag else "lexical-fallback",
+            cache_registry.backend.name,
+            "on" if reconcile_task else "off",
+        )
+        try:
+            yield
+        finally:
+            if reconcile_task is not None:
+                reconcile_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await reconcile_task
+            if rag is not None:
+                await rag.aclose()
+            await stack.aclose()
+            await cache_registry.aclose()
+
+    app = FastAPI(
+        title="Portfolio AI",
+        version="0.1.0",
+        description="Retrieval, LLM gateway, memory, ingestion, and evaluation for the portfolio.",
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=resolved.cors_origin_list,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "X-Service-Token"],
+        max_age=600,
+    )
+
+    app.include_router(chat_api.router, prefix="/v1", tags=["chat"])
+    app.include_router(agent_api.router, prefix="/v1", tags=["agent"])
+    app.include_router(agent_api.admin_router, prefix="/v1", tags=["agent-admin"])
+    app.include_router(ops_api.public_router, prefix="/v1", tags=["status"])
+    app.include_router(ops_api.protected_router, prefix="/v1", tags=["operations"])
+    app.include_router(rag_api.router, prefix="/v1", tags=["rag"])
+    app.include_router(gateway_api.protected_router, prefix="/v1", tags=["gateway"])
+    app.include_router(webhooks_api.router, prefix="/v1", tags=["webhooks"])
+
+    @app.get("/")
+    def root() -> dict[str, Any]:
+        return {
+            "service": "portfolio-ai",
+            "docs": "/docs",
+            "health": "/v1/health",
+            "version": "0.1.0",
+        }
+
+    return app
+
+
+async def _reconcile_loop(service: RagService, interval_seconds: int) -> None:
+    """Periodically re-read GitHub and skip unchanged content hashes."""
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            result = await service.reconcile()
+            logger.info("RAG reconciliation completed: %s", result)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("RAG reconciliation failed")
+
+
+app = create_app()

@@ -1,0 +1,135 @@
+{
+  "capturedAt": "2026-12-09",
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.16",
+    "database": "PostgreSQL 17 + pgvector (local container portfolio-rag-pg)",
+    "embeddingModel": "BAAI/bge-small-en-v1.5",
+    "embeddingDimensions": 384,
+    "dataset": "rag_cases.json",
+    "mode": "retrieval-only",
+    "generate": false,
+    "judge": false,
+    "k": 5
+  },
+  "report": {
+    "dataset": "github-portfolio-v1",
+    "k": 5,
+    "cases": [
+      {
+        "question": "Which repository is about a SQL retrieval-augmented chatbot?",
+        "expectedChunkIds": [
+          "github:SQL_RAG_ChatBot"
+        ],
+        "retrievedChunkIds": [
+          "github:SQL_RAG_ChatBot",
+          "github:Emotional-Intelligence-Chatbot",
+          "github:Emotional-Intelligence-Chatbot",
+          "github:Emotional-Intelligence-Chatbot",
+          "github:Emotional-Intelligence-Chatbot"
+        ],
+        "recallAtK": 1.0,
+        "reciprocalRank": 1.0,
+        "citationAccuracy": null,
+        "faithfulness": null,
+        "error": null
+      },
+      {
+        "question": "Which repository implements super resolution with a GAN?",
+        "expectedChunkIds": [
+          "github:Super-Resolution-Using-GAN"
+        ],
+        "retrievedChunkIds": [
+          "github:Super-Resolution-Using-GAN",
+          "github:Super-Resolution-Using-GAN",
+          "github:Super-Resolution-Using-GAN",
+          "github:Super-Resolution-Using-GAN",
+          "github:Super-Resolution-Using-GAN"
+        ],
+        "recallAtK": 1.0,
+        "reciprocalRank": 1.0,
+        "citationAccuracy": null,
+        "faithfulness": null,
+        "error": null
+      },
+      {
+        "question": "Which repository is an agentic MLOps pipeline for breast cancer prediction?",
+        "expectedChunkIds": [
+          "github:Breast-Cancer-Diagnosis-Prediction-with-MLOPs-Pipeline"
+        ],
+        "retrievedChunkIds": [
+          "github:Breast-Cancer-Diagnosis-Prediction-with-MLOPs-Pipeline",
+          "github:Breast-Cancer-Diagnosis-Prediction-with-MLOPs-Pipeline",
+          "github:Breast-Cancer-Diagnosis-Prediction-with-MLOPs-Pipeline",
+          "github:Breast-Cancer-Diagnosis-Prediction-with-MLOPs-Pipeline",
+          "github:Breast-Cancer-Prediction-using-SVM"
+        ],
+        "recallAtK": 1.0,
+        "reciprocalRank": 1.0,
+        "citationAccuracy": null,
+        "faithfulness": null,
+        "error": null
+      },
+      {
+        "question": "Which repository uses an SVM for breast cancer prediction?",
+        "expectedChunkIds": [
+          "github:Breast-Cancer-Prediction-using-SVM"
+        ],
+        "retrievedChunkIds": [
+          "github:Breast-Cancer-Prediction-using-SVM",
+          "github:Breast-Cancer-Diagnosis-Prediction-with-MLOPs-Pipeline",
+          "github:Breast-Cancer-Prediction-using-SVM",
+          "github:Breast-Cancer-Diagnosis-Prediction-with-MLOPs-Pipeline",
+          "github:Breast-Cancer-Prediction-using-SVM"
+        ],
+        "recallAtK": 1.0,
+        "reciprocalRank": 1.0,
+        "citationAccuracy": null,
+        "faithfulness": null,
+        "error": null
+      },
+      {
+        "question": "Which repository is the OpenMCP tool integration platform?",
+        "expectedChunkIds": [
+          "github:Open-MCP-Tool-Integration-Platform"
+        ],
+        "retrievedChunkIds": [
+          "github:Open-MCP-Tool-Integration-Platform",
+          "github:Open-MCP-Tool-Integration-Platform",
+          "github:Open-MCP-Tool-Integration-Platform",
+          "github:Open-MCP-Tool-Integration-Platform",
+          "github:Open-MCP-Tool-Integration-Platform"
+        ],
+        "recallAtK": 1.0,
+        "reciprocalRank": 1.0,
+        "citationAccuracy": null,
+        "faithfulness": null,
+        "error": null
+      },
+      {
+        "question": "Which repository builds an emotional intelligence chatbot?",
+        "expectedChunkIds": [
+          "github:Emotional-Intelligence-Chatbot"
+        ],
+        "retrievedChunkIds": [
+          "github:Emotional-Intelligence-Chatbot",
+          "github:Emotional-Intelligence-Chatbot",
+          "github:Emotional-Intelligence-Chatbot",
+          "github:Emotional-Intelligence-Chatbot",
+          "github:Emotional-Intelligence-Chatbot"
+        ],
+        "recallAtK": 1.0,
+        "reciprocalRank": 1.0,
+        "citationAccuracy": null,
+        "faithfulness": null,
+        "error": null
+      }
+    ],
+    "recallAtK": 1.0,
+    "mrr": 1.0,
+    "citationAccuracy": null,
+    "faithfulness": null,
+    "faithfulnessMethod": "retrieval-only",
+    "judgedCases": 0
+  }
+}
