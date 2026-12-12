@@ -1,7 +1,9 @@
 # Roadmap
 
-> **Status:** Phase 0 is complete. All later phases are planned and have not
-> been implemented. Do not start a phase without explicit approval.
+> **Status:** Phase 0 is complete for the OpenMCP platform. Platform phases 1-9
+> are planned and have not been implemented. The separate portfolio demo track
+> (`backend/` + `portfolio/`) has completed phases 1-4 and is in phase 5. Do not
+> start a platform phase without explicit approval.
 
 ## Phase summary
 
@@ -19,6 +21,63 @@
 | 9 | Hardening, packaging, and release | Planned |
 
 Phases are ordered so that security and contracts mature before autonomy grows.
+
+## Portfolio demo track
+
+The AI engineer portfolio in `backend/` and `portfolio/` is a separate
+demonstration product. It has its own phases and decision records; it does not
+implement or satisfy the OpenMCP platform phases above.
+
+| Phase | Focus | Status |
+| --- | --- | --- |
+| 1 | Next.js/FastAPI split and server-only AI boundary | **Complete** (ADR 0001) |
+| 2 | Hybrid RAG with verified citations | **Complete** (ADR 0002) |
+| 3 | LLM gateway, routing, versioned cache, and freshness | **Complete** (ADR 0003) |
+| 4 | LangGraph agent, signed sessions, durable memory, HITL | **Complete** (ADR 0004) |
+| 5 | Real-time AI operations, evaluation, security, and production deployment | **In progress** |
+
+### Portfolio Phase 5 — Real-time AI operations and production readiness
+
+**Goal:** Make the portfolio AI service observable while it runs, measure its
+quality reproducibly, and deploy it safely.
+
+**Deliverables**
+
+- Request-by-request execution traces for retrieval, reranking, cache, memory,
+  model calls, agent routing, tool execution, retries, fallbacks, and approvals.
+- Live event streaming to the admin console (SSE by default, optional external
+  event streaming) with a bounded local trace store.
+- Token usage, latency, cost (only when rates are configured), errors, retries,
+  fallback, and cache hit/miss/invalidation visibility.
+- Optional Langfuse export with redaction; local development must work without
+  a Langfuse deployment or network access.
+- Versioned prompt registry, versioned evaluation datasets, RAGAS/custom
+  evaluation, regression thresholds, feedback collection, and run comparisons.
+- Security hardening: admin authentication, API-key handling, rate limiting,
+  input validation, prompt-injection containment, and error monitoring.
+- Production deployment documentation for Vercel, Supabase, Upstash, and Groq,
+  plus database migrations and environment-variable reference.
+- End-to-end verification with tests and recorded evidence; no fabricated
+  metrics.
+
+**Acceptance criteria**
+
+- A completed request can be reconstructed from its trace without exposing
+  secrets, request bodies, or full retrieved payloads.
+- The operations console shows live events and survives a page reload by reading
+  the bounded trace history.
+- Disabling Langfuse and external caches leaves local development functional.
+- Evaluation runs are reproducible from a committed dataset and report raw
+  per-case results and thresholds.
+- Public and admin surfaces are rate limited and validated; denied operations
+  are observable.
+- Deployment steps work from a clean checkout and are documented with the exact
+  commands and known limitations.
+
+**Non-goals:** Paid hosted observability, always-on telemetry, user tracking,
+fabricated benchmark scores, or a claim of production readiness without
+evidence.
+
 
 ## Phase 0 — Engineering foundation
 

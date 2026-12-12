@@ -22,6 +22,12 @@ repository root.
   portable portfolio snapshot and streams from a local Ollama server or any
   OpenAI-compatible endpoint. Provider errors are surfaced; there is no
   canned-response fallback.
+- Optional hybrid RAG over the resume PDF and public GitHub repositories
+  (pgvector + BM25 + RRF) with verified `[n]` citations and deterministic
+  abstention when Supabase is configured.
+- A signed-session LangGraph agent (`/v1/agent/*`) with deterministic routing,
+  read-only retrieval tools, durable Postgres memory, and human-in-the-loop
+  approval for delete operations. Chat is additive; `/v1/chat` is unchanged.
 - Server-generated resume PDF from the same content used by the site.
 - Protected `/admin` console with signed HttpOnly sessions, live backend/GitHub
   probes, content inventory, cache revalidation, backend content reload, and a
@@ -60,7 +66,7 @@ service token, so provider keys and tokens never reach the client. See
 ## Quick start
 
 Node.js 20.9+ is required. This project was developed against Node 24. The AI
-backend needs Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+backend needs Python 3.12 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 # 1. AI backend
@@ -288,9 +294,13 @@ backend/src/portfolio_ai/
 - Rate limiting is in-memory in Next.js. On serverless or multi-instance
   deployments each instance has its own counter; use a shared store for strict
   global limits.
-- Backend caching and conversation memory are per-process. Scale-out needs a
-  shared cache and an explicit decision about conversation continuity.
-- Retrieval is lexical. Embeddings are a planned upgrade behind the same API.
+- `/v1/chat` conversation memory, the usage ledger, circuit-breaker state, and
+  the default cache are per process. Use Upstash for a shared cache; agent
+  checkpoints are SQLite on one host or Postgres when configured.
+- The default `/v1/chat` path retrieves from the lexical snapshot. With
+  `SUPABASE_DB_URL` configured, `/v1/rag/*` and the RAG-backed path use hybrid
+  dense + BM25 retrieval; without it the RAG endpoints return 503 instead of
+  pretending to be hybrid.
 - GitHub data and the resume depend on outbound network access during build or
   revalidation. Both have explicit fallback behavior.
 - The assistant answers only from portfolio content and cannot browse the web.

@@ -6,17 +6,23 @@ designed so AI agents can discover and use developer tools — filesystem, Git,
 databases, and controlled terminal execution — through standardized, secure
 contracts.
 
-> **Status: bootstrap.** This repository currently contains the engineering
-> foundation and documentation only. No MCP server, agent workflow, LLM
-> integration, evaluation harness, or benchmark result is implemented yet.
+> **Status: bootstrap (OpenMCP platform).** The platform in `src/openmcp/` is
+> still the engineering foundation: no MCP server, registry, policy engine, or
+> tool server is implemented yet. Platform capabilities below are planned and
+> are not implemented there.
 >
-> **Portfolio demo.** `portfolio/` (Next.js) and `backend/` (FastAPI) contain a
-> working AI engineer portfolio with a retrieval-grounded, streaming assistant,
-> an LLM gateway with model routing, a version-aware cache, and a measured cache
-> benchmark (`backend/evals/cache_bench_*.json`). It is a separate demonstration
-> application, not the OpenMCP MCP platform. See
-> [`portfolio/README.md`](portfolio/README.md) and
-> [`backend/README.md`](backend/README.md).
+> **Portfolio demo (implemented separately).** `portfolio/` (Next.js) and
+> `backend/` (FastAPI) contain a working AI engineer portfolio: a
+> retrieval-grounded streaming assistant, hybrid RAG with citations, an LLM
+> gateway with model routing and a version-aware cache, and a LangGraph agent
+> with signed sessions, durable memory, and human-in-the-loop approvals.
+> `backend/evals/cache_bench_*.json` records a measured cache benchmark. This is
+> a separate demonstration application, not the OpenMCP platform. Portfolio
+> Phase 5 (real-time operations, evaluation, and production hardening) is in
+> progress. See [`portfolio/README.md`](portfolio/README.md),
+> [`backend/README.md`](backend/README.md), and [`ROADMAP.md`](ROADMAP.md).
+>
+> Nothing in this repository is production-ready.
 
 ## Why OpenMCP
 
@@ -37,17 +43,21 @@ designed to provide a small, inspectable layer that will make those capabilities
 | Repository bootstrap and engineering foundation | **Implemented** |
 | Python package skeleton and tooling configuration | **Implemented** |
 | OpenCode skills, agents, and slash commands | **Implemented** |
+| Portfolio demo: hybrid RAG with verified citations | **Implemented (separate demo)** |
+| Portfolio demo: LLM gateway, routing, cache, and freshness | **Implemented (separate demo)** |
+| Portfolio demo: LangGraph agent, sessions, and durable memory | **Implemented (separate demo)** |
+| Portfolio demo: real-time AI operations console and evaluation | **In progress (Phase 5)** |
 | MCP tool contract and schema validation | **Planned** |
 | Read-only filesystem MCP server | **Planned** |
 | Git inspection MCP server | **Planned** |
 | Database query MCP server | **Planned** |
 | Controlled terminal execution MCP server | **Planned** |
 | Tool registry and discovery | **Planned** |
-| LangGraph agent orchestration | **Planned** |
-| Local inference through Ollama | **Planned** |
-| Langfuse observability | **Planned** |
-| Evaluation harness | **Planned** |
-| Benchmarks | **Methodology only; no results** |
+| LangGraph agent orchestration (platform) | **Planned** |
+| Local inference through Ollama (platform) | **Planned** |
+| Langfuse observability (platform) | **Planned** |
+| Evaluation harness (platform) | **Planned** |
+| Benchmarks (platform) | **Methodology only; no results** |
 
 Planned functionality is described in `ARCHITECTURE.md` and `ROADMAP.md`.
 Nothing in this repository should be treated as production-ready.
@@ -70,6 +80,10 @@ uv run mypy src
 There is no CLI or runnable MCP server yet. The current package only verifies
 that the import path and tooling work.
 
+The portfolio demo is set up separately:
+[`backend/README.md`](backend/README.md) and
+[`portfolio/README.md`](portfolio/README.md).
+
 ## Repository layout
 
 ```text
@@ -78,6 +92,7 @@ that the import path and tooling work.
 ├── backend/            # FastAPI AI service for the portfolio demo
 ├── benchmarks/         # Benchmark workspace and methodology notes
 ├── docs/               # Documentation index and ADRs
+│   └── adr/            # Decision records 0001-0004 (portfolio demo)
 ├── portfolio/          # Next.js portfolio demo
 ├── src/openmcp/        # Python package (bootstrap only)
 ├── tests/              # Automated tests
