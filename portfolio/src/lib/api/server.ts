@@ -15,6 +15,10 @@ import type {
   ChatMessagePayload,
   ContentSummary,
   GatewayStatus,
+  OpsHistory,
+  OpsSummary,
+  OpsTrace,
+  OpsTraceSummary,
   RagEvalReport,
   RagIngestResponse,
   RagReconcileResponse,
@@ -304,6 +308,56 @@ export function backendChatResponse(
     method: "POST",
     headers,
     body: JSON.stringify(payload),
+    cache: "no-store",
+    signal,
+  });
+}
+
+export async function getOpsHistory(): Promise<OpsHistory | null> {
+  try {
+    const [summaryResponse, tracesResponse] = await Promise.all([
+      request("/v1/ops/summary", { method: "GET" }, 2_500),
+      request("/v1/ops/traces?limit=50", { method: "GET" }, 2_500),
+    ]);
+    if (!summaryResponse.ok || !tracesResponse.ok) return null;
+
+    const summary = (await summaryResponse.json()) as OpsSummary;
+    const traces = (await tracesResponse.json()) as {
+      traces: OpsTraceSummary[];
+      capacity: number;
+      count: number;
+    };
+    return {
+      summary,
+      traces: traces.traces,
+      count: traces.count,
+      capacity: traces.capacity,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function getOpsTrace(
+  traceId: string,
+): Promise<OpsTrace | null> {
+  try {
+    const response = await request(
+      `/v1/ops/traces/${encodeURIComponent(traceId)}`,
+      { method: "GET" },
+      2_500,
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as OpsTrace;
+  } catch {
+    return null;
+  }
+}
+
+export function backendOpsStream(signal: AbortSignal): Promise<Response> {
+  return fetch(backendUrl("/v1/ops/stream"), {
+    method: "GET",
+    headers: authHeaders(),
     cache: "no-store",
     signal,
   });

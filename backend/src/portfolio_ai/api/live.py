@@ -34,11 +34,15 @@ def _exporter_snapshot(request: Request) -> dict[str, Any]:
     return {"enabled": True, **snapshot}
 
 
-@router.get("/ops/summary")
-def ops_summary(request: Request, store: TraceStoreDep) -> dict[str, Any]:
+def _summary_payload(request: Request, store: TraceStore) -> dict[str, Any]:
     payload = store.summary()
     payload["langfuse"] = _exporter_snapshot(request)
     return payload
+
+
+@router.get("/ops/summary")
+def ops_summary(request: Request, store: TraceStoreDep) -> dict[str, Any]:
+    return _summary_payload(request, store)
 
 
 @router.get("/ops/traces")
@@ -72,7 +76,7 @@ async def ops_stream(
     async def events() -> AsyncIterator[bytes]:
         subscription = store.subscribe()
         try:
-            yield encode_sse({"type": "summary", **store.summary()})
+            yield encode_sse({"type": "summary", **_summary_payload(request, store)})
             while True:
                 if await request.is_disconnected():
                     break
