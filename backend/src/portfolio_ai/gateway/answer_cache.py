@@ -174,10 +174,19 @@ class AnswerCache:
         history: str,
         limit: int,
         task: str,
+        prompt_version: str,
     ) -> str:
         normalized = " ".join(question.split()).lower()
         return self._registry.key(
-            "answer-exact", self._namespace, version, normalized, filters, history, limit, task
+            "answer-exact",
+            self._namespace,
+            version,
+            normalized,
+            filters,
+            history,
+            limit,
+            task,
+            prompt_version,
         )
 
     async def get_exact(self, key: str, *, version: str) -> dict[str, Any] | None:

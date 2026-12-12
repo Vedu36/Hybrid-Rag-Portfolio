@@ -1,6 +1,12 @@
 {
   "name": "github-portfolio-v1",
+  "version": "1.0.0",
   "description": "Document-level retrieval cases for the public GitHub sources. Expected values are rag_documents.external_id.",
+  "thresholds": {
+    "recallAtK": 0.8,
+    "mrr": 0.6,
+    "citationAccuracy": 0.9
+  },
   "cases": [
     {
       "question": "Which repository is about a SQL retrieval-augmented chatbot?",

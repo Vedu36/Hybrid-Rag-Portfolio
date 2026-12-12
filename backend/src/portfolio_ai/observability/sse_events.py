@@ -79,6 +79,7 @@ def _observe_meta(event: Mapping[str, Any]) -> None:
             hits=hit_count,
             retrieval_mode=mode,
             rerank_mode=event.get("rerankMode"),
+            prompt_version=event.get("promptVersion"),
         )
     if event.get("cacheTier") is not None:
         record_event("cache", "completion", status=str(event["cacheTier"]))

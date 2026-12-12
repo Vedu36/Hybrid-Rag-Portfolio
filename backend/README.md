@@ -72,6 +72,8 @@ deployment; the service rejects protected routes without it once configured.
 | `GET` | `/v1/ops/traces` | Service token | Recent request traces (newest first) |
 | `GET` | `/v1/ops/traces/{trace_id}` | Service token | One request trace with its sanitized event timeline |
 | `GET` | `/v1/ops/stream` | Service token | Live SSE trace feed with heartbeat |
+| `POST` | `/v1/feedback` | Service token | Store one visitor rating and optional reason/comment |
+| `GET` | `/v1/feedback/summary` | Service token | Aggregate rating, helpful rate, reasons, recent entries |
 
 Chat events are Server-Sent Events with `data: {"type":"..."}` payloads:
 `meta`, `delta`, `citations`, `abstained`, `done`, or `error`.
@@ -100,6 +102,15 @@ retrieved chunks; uncited answers become an explicit abstention.
 Retrieval quality is evaluated against `backend/evals/rag_cases.json`
 (document-level Recall@K and MRR). Faithfulness requires the Groq judge and is
 always labeled judge-based. Captured runs live in `backend/evals/`.
+
+The dataset carries a `version` and explicit targets. `GET /v1/rag/evals`
+reports `passed`, `failedChecks`, and `uncheckedChecks`: a metric is only checked
+when it was actually measured, so a retrieval-only run never claims a
+faithfulness result. Compare two runs and fail on aggregate regressions with:
+
+```sh
+uv run python evals/compare_evals.py baseline.json current.json
+```
 
 ## LLM gateway, cache, and freshness
 
@@ -175,8 +186,12 @@ status, and ops routes open a trace. The response carries `X-Trace-Id`.
 - **Timeline.** Retrieval mode and hit count, rerank mode, completion cache
   tier, lexical retrieval cache hits/misses, model, task, complexity, prompt and
   completion tokens, latency, attempts, fallback use, agent route, tool
-  name/status/latency, approval requests, citation counts, abstentions, and
-  errors.
+  name/status/latency, approval requests, citation counts, abstentions, prompt
+  version, and errors.
+- **Prompt-injection signals.** Chat and agent turns record a categorical
+  `security.input` event when visitor text looks like an instruction override,
+  prompt exfiltration, or role hijack. The request is not blocked, and the text
+  itself is never stored.
 - **Redaction.** The trace store drops keys that look like secrets or content
   (prompts, messages, answers, retrieved text, session ids) and refuses nested
   objects. Text deltas are never recorded.
@@ -196,6 +211,22 @@ status, and ops routes open a trace. The response carries `X-Trace-Id`.
 
 Design and trade-offs: [`docs/adr/0005-realtime-operations-tracing.md`](../docs/adr/0005-realtime-operations-tracing.md).
 
+## Prompt versioning and feedback
+
+- **Prompt variants.** Lexical and RAG rules are registered by version in
+  `prompt.py` and `rag/prompt.py`. `PROMPT_VERSION` selects one; an unknown value
+  fails at startup. The active version appears in chat `meta` and trace
+  retrieval events, and RAG answer-cache keys include it so variants cannot share
+  a cached answer.
+- **Feedback.** `POST /v1/feedback` accepts a rating from 1 to 5 with an optional
+  category, comment, trace id, and conversation id. With `SUPABASE_DB_URL` set,
+  entries are stored in Postgres (migration `0003_feedback.sql`); otherwise a
+  bounded in-memory buffer is used. Comments are whitespace-normalized,
+  length-capped, treated as untrusted text, and never logged.
+- **Aggregates.** `GET /v1/feedback/summary` reports total responses, average
+  rating, helpful rate, reason counts, prompt-version counts, and recent entries.
+  The admin operations console renders the same summary.
+
 ## Verify
 
 ```bash
@@ -214,8 +245,11 @@ container:
 
 ```bash
 docker run --name portfolio-rag-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=portfolio -p 55432:5432 pgvector/pgvector:pg17
-RAG_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/portfolio uv run pytest tests/test_rag_integration.py
+RAG_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/portfolio uv run pytest tests/test_rag_integration.py tests/test_feedback_integration.py
 ```
+
+`test_feedback_integration.py` creates only the `feedback` table and cleans up
+its own marker rows, so it does not require the full RAG schema.
 
 ## Boundaries
 

@@ -451,6 +451,7 @@ class RagEvalCaseResult(CamelModel):
 
 class RagEvalReport(CamelModel):
     dataset: str
+    dataset_version: str = "unversioned"
     k: int
     cases: list[RagEvalCaseResult]
     recall_at_k: float
@@ -459,6 +460,10 @@ class RagEvalReport(CamelModel):
     faithfulness: float | None = None
     faithfulness_method: str = "llm-judge"
     judged_cases: int = 0
+    thresholds: dict[str, float] = Field(default_factory=dict)
+    passed: bool | None = None
+    failed_checks: list[str] = Field(default_factory=list)
+    unchecked_checks: list[str] = Field(default_factory=list)
 
 
 # --- Agent contracts ------------------------------------------------------
@@ -561,3 +566,69 @@ class AgentMemoryItem(CamelModel):
 class AgentMemoryListResponse(CamelModel):
     items: list[AgentMemoryItem]
     count: int
+
+
+# --- Feedback contracts ---------------------------------------------------
+
+FeedbackReason = Literal["inaccurate", "slow", "unhelpful", "other"]
+
+_TRACE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+class FeedbackRequest(StrictCamelModel):
+    rating: int = Field(ge=1, le=5)
+    reason: FeedbackReason | None = None
+    comment: str | None = Field(default=None, max_length=500)
+    trace_id: str | None = Field(default=None, max_length=32)
+    conversation_id: str | None = Field(default=None, max_length=64)
+
+    @field_validator("comment")
+    @classmethod
+    def _normalize_comment(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = " ".join(value.split())
+        return normalized or None
+
+    @field_validator("trace_id")
+    @classmethod
+    def _validate_trace_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not _TRACE_ID_RE.fullmatch(value):
+            raise ValueError("traceId must be a 32-character lowercase hex id.")
+        return value
+
+    @field_validator("conversation_id")
+    @classmethod
+    def _validate_conversation_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not _CONVERSATION_ID_RE.fullmatch(value):
+            raise ValueError("conversationId must use letters, numbers, hyphens, or underscores.")
+        return value
+
+
+class FeedbackResponse(CamelModel):
+    id: str
+    accepted: bool = True
+
+
+class FeedbackRecent(CamelModel):
+    id: str
+    created_at: str
+    rating: int
+    helpful: bool
+    reason: str | None = None
+    comment: str | None = None
+    trace_id: str | None = None
+
+
+class FeedbackSummaryResponse(CamelModel):
+    total: int
+    average_rating: float | None = None
+    helpful_rate: float | None = None
+    comment_count: int = 0
+    by_reason: dict[str, int] = Field(default_factory=dict)
+    by_prompt_version: dict[str, int] = Field(default_factory=dict)
+    recent: list[FeedbackRecent] = Field(default_factory=list)

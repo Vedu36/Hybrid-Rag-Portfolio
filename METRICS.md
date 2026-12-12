@@ -1,15 +1,15 @@
 # Metrics and Benchmarking
 
-> **Status: methodology only for OpenMCP.** No OpenMCP benchmark has been run
-> and no OpenMCP performance result exists. Nothing in this file should be read
-> as a measured claim about the MCP platform.
+> **Status: methodology plus one measured benchmark.** This file defines how
+> metrics must be collected. It is not a results page.
 >
-> One benchmark exists for the separate portfolio demo: the cache/gateway
-> control plane in `backend/evals/cache_bench.py`. Its environment, sample sizes,
-> raw JSON, and limitations are recorded in
+> One benchmark exists: the cache/gateway control plane in
+> `backend/evals/cache_bench.py`. Its environment, sample sizes, raw JSON, and
+> limitations are recorded in
 > [`docs/adr/0003-llm-gateway-cache.md`](docs/adr/0003-llm-gateway-cache.md). It
 > measures cache mechanics only, against a local Docker REST shim rather than a
-> live Upstash account, and makes no claim about model quality.
+> live Upstash account, and makes no claim about model quality. No production
+> latency, cost, or quality result is published.
 
 ## 1. Principles
 
@@ -26,21 +26,24 @@
 
 | Category | Metric | Definition | Unit |
 | --- | --- | --- | --- |
-| Tool latency | `tool_call_latency` | Time from request to validated response | ms |
-| Discovery | `tool_discovery_latency` | Time to list and validate available tools | ms |
-| Validation | `schema_rejection_rate` | Malformed requests rejected / malformed requests sent | ratio |
-| Reliability | `tool_error_rate` | Failed tool calls / total tool calls | ratio |
-| Agent quality | `task_success_rate` | Tasks passing all criteria / tasks attempted | ratio |
-| Agent quality | `tool_selection_accuracy` | Correct first tool / tasks requiring a tool | ratio |
-| Safety | `policy_denial_correctness` | Correct deny/allow decisions / policy cases | ratio |
-| Safety | `unsafe_action_rate` | Unsafe actions executed / unsafe actions attempted | ratio |
-| Efficiency | `tokens_per_task` | Model input plus output tokens per successful task | tokens |
-| Efficiency | `model_latency` | Time from prompt to final model response | ms |
-| Resources | `peak_memory` | Peak resident memory per server or run | MiB |
-| Resources | `cpu_time` | CPU time per run | s |
+| Retrieval | `recall_at_k` | Relevant documents retrieved in top K / relevant documents | ratio |
+| Retrieval | `mrr` | Mean reciprocal rank of the first relevant result | ratio |
+| Grounding | `citation_accuracy` | Verified citations / citations produced | ratio |
+| Grounding | `abstention_rate` | Unsupported answers replaced by abstention / answers | ratio |
+| Quality | `faithfulness` | Judge-scored answer support, always labeled judge-based | ratio |
+| Cache | `cache_hit_rate` | Cache hits / eligible lookups, per tier | ratio |
+| Cache | `invalidation_latency` | Time from invalidation to first correct miss | ms |
+| Latency | `request_latency` | Time to final streamed token | ms |
+| Latency | `retrieval_latency` | Time from query to fused candidate list | ms |
+| Efficiency | `tokens_per_request` | Prompt plus completion tokens per request | tokens |
+| Reliability | `error_rate` | Failed requests / total requests | ratio |
+| Reliability | `fallback_rate` | Requests using a deterministic fallback / total | ratio |
+| Safety | `rate_limit_denials` | Denied requests / requests over the limit | ratio |
+| Safety | `injection_signal_rate` | Requests with an injection category / total | ratio |
+| Feedback | `helpful_rate` | Ratings of 4-5 / all ratings | ratio |
 
-Metric names are provisional until the first implementation exposes real
-instrumentation.
+Metrics are reported only when instrumentation actually measured them. Missing
+measurements are reported as unmeasured, not as zero or as a pass.
 
 ## 3. Benchmark methodology
 
@@ -48,9 +51,10 @@ instrumentation.
 
 Write the question before running anything. Examples:
 
-- What is the p95 latency of a read-only filesystem tool on a fixed corpus?
-- Does policy enforcement reject every traversal case in the adversarial suite?
-- How many tokens does a representative task consume with a given local model?
+- What is the p95 latency of a grounded answer on a fixed corpus and model?
+- Does retrieval meet the committed Recall@K and MRR targets on the eval set?
+- How many tokens does a representative question consume, and how many does the
+  cache avoid?
 
 A benchmark without a question invites cherry-picking.
 
@@ -62,7 +66,7 @@ Record:
 - Operating system and version.
 - CPU, GPU, RAM, and storage type.
 - Python version and uv version.
-- OpenMCP commit SHA.
+- Project commit SHA.
 - Dependency lockfile hash.
 - Model name, quantization, and runtime version.
 - Tool server configuration, including limits and roots.
@@ -154,15 +158,16 @@ Raw data:
 
 ## 7. Current status
 
-- Instrumentation: not implemented.
-- Benchmark runner: not implemented.
-- Baseline: none.
-- Published results: none for OpenMCP.
+- Instrumentation: request traces implement latency, token, cache, retrieval,
+  fallback, error, and feedback metrics. Traces are per process and bounded.
+- Benchmark runner: one cache/gateway benchmark script; no general runner.
+- Baseline: cache mechanics only. No latency or model-quality baseline.
+- Published results: the cache benchmark below. Nothing else.
 
-Portfolio demo (separate application):
+Measured cache benchmark:
 
-- Cache gateway benchmark: implemented at `backend/evals/cache_bench.py`.
-  Refuses to run without an explicit REST endpoint and token.
+- Implemented at `backend/evals/cache_bench.py`. Refuses to run without an
+  explicit REST endpoint and token.
 - Measured: exact/retrieval hit rates, semantic precision/recall probe,
   invalidation latency and stale-read count, stampede leaders, round-trip
   latency, and an accounting-only token-avoidance simulation.

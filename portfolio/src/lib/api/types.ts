@@ -103,6 +103,109 @@ export interface RetrievalEvalReport {
   mrr: number;
 }
 
+export type OpsEventValue = string | number | boolean;
+
+export interface OpsTraceEvent {
+  id: string;
+  traceId: string;
+  seq: number;
+  kind: string;
+  name: string;
+  status: string;
+  at: string;
+  durationMs: number | null;
+  attributes: Record<string, OpsEventValue>;
+}
+
+export interface OpsTraceSummary {
+  id: string;
+  method: string;
+  path: string;
+  startedAt: string;
+  finishedAt: string | null;
+  statusCode: number | null;
+  durationMs: number | null;
+  error: string | null;
+  eventCount: number;
+  eventKinds: Record<string, number>;
+}
+
+export interface OpsTrace extends OpsTraceSummary {
+  events: OpsTraceEvent[];
+}
+
+export interface OpsError {
+  traceId: string;
+  kind: string;
+  name: string;
+  at: string;
+  reason: OpsEventValue | null;
+}
+
+export interface OpsSummary {
+  generatedAt: string;
+  startedAt: string;
+  capacity: number;
+  storedTraces: number;
+  droppedEvents: number;
+  eventsByKind: Record<string, number>;
+  eventsByStatus: Record<string, number>;
+  latencyMs: {
+    p50: number | null;
+    p95: number | null;
+    max: number | null;
+    sampleSize: number;
+  };
+  recentErrors: OpsError[];
+  langfuse: {
+    enabled: boolean;
+    exported?: number;
+    dropped?: number;
+  };
+}
+
+export interface OpsHistory {
+  summary: OpsSummary;
+  traces: OpsTraceSummary[];
+  count: number;
+  capacity: number;
+}
+
+export type OpsStreamEvent =
+  | ({ type: "summary" } & OpsSummary)
+  | ({ type: "trace-event" } & OpsTraceEvent)
+  | { type: "trace-end"; trace: OpsTraceSummary };
+
+export type FeedbackReason = "inaccurate" | "slow" | "unhelpful" | "other";
+
+export interface FeedbackPayload {
+  rating: number;
+  reason?: FeedbackReason;
+  comment?: string;
+  traceId?: string;
+  conversationId?: string;
+}
+
+export interface FeedbackRecent {
+  id: string;
+  createdAt: string;
+  rating: number;
+  helpful: boolean;
+  reason: string | null;
+  comment: string | null;
+  traceId: string | null;
+}
+
+export interface FeedbackSummary {
+  total: number;
+  averageRating: number | null;
+  helpfulRate: number | null;
+  commentCount: number;
+  byReason: Record<string, number>;
+  byPromptVersion: Record<string, number>;
+  recent: FeedbackRecent[];
+}
+
 export interface ChatMessagePayload {
   role: "user" | "assistant";
   content: string;
@@ -227,6 +330,7 @@ export interface RagEvalCaseResult {
 
 export interface RagEvalReport {
   dataset: string;
+  datasetVersion?: string;
   k: number;
   cases: RagEvalCaseResult[];
   recallAtK: number;
@@ -235,6 +339,10 @@ export interface RagEvalReport {
   faithfulness: number | null;
   faithfulnessMethod: string;
   judgedCases: number;
+  thresholds?: Record<string, number>;
+  passed?: boolean | null;
+  failedChecks?: string[];
+  uncheckedChecks?: string[];
 }
 
 export interface GatewayRouterSnapshot {

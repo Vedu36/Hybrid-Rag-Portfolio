@@ -122,6 +122,7 @@ async def _exact_workload(cache: AnswerCache) -> dict[str, Any]:
             history="none",
             limit=5,
             task="answer",
+            prompt_version="v1",
         )
         await cache.store(
             version=version,
@@ -163,6 +164,7 @@ async def _semantic_workload(cache: AnswerCache, embeddings: Any) -> dict[str, A
             history="none",
             limit=5,
             task="answer",
+            prompt_version="v1",
         )
         await cache.store(
             version=version,
@@ -354,6 +356,7 @@ async def _usage_simulation(cache: AnswerCache) -> dict[str, Any]:
             history="none",
             limit=5,
             task="answer",
+            prompt_version="v1",
         )
         payload = await cache.get_exact(key, version=version)
         if payload is None:

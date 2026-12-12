@@ -314,9 +314,27 @@ export function RagPanel({ initialStatus }: { initialStatus: RagStatus | null })
                 }
               />
               <p className="sm:col-span-4 font-mono text-[0.5rem] leading-5 text-muted">
-                dataset {evals.dataset} · k={evals.k} · cases {evals.cases.length} ·
-                method {evals.faithfulnessMethod}
+                dataset {evals.dataset}
+                {evals.datasetVersion ? ` v${evals.datasetVersion}` : ""} · k={evals.k} · cases{" "}
+                {evals.cases.length} · method {evals.faithfulnessMethod}
               </p>
+              {evals.passed !== undefined && evals.passed !== null ? (
+                <p
+                  className={
+                    evals.passed
+                      ? "sm:col-span-4 font-mono text-[0.5rem] leading-5 text-emerald-300"
+                      : "sm:col-span-4 font-mono text-[0.5rem] leading-5 text-rose-300"
+                  }
+                >
+                  {evals.passed ? "thresholds met" : "thresholds failed"}
+                  {evals.failedChecks?.length
+                    ? ` · failed: ${evals.failedChecks.join(", ")}`
+                    : ""}
+                  {evals.uncheckedChecks?.length
+                    ? ` · not measured: ${evals.uncheckedChecks.join(", ")}`
+                    : ""}
+                </p>
+              ) : null}
             </div>
           ) : (
             <p className="mt-3 text-[0.6875rem] leading-5 text-muted">

@@ -123,6 +123,7 @@ class AssistantOrchestrator:
             "contentSource": "hybrid-rag",
             "retrievalMode": answer.result.retrieval_mode,
             "rerankMode": answer.result.rerank_mode,
+            "promptVersion": self._settings.prompt_version,
         }
         for piece in text_pieces(answer.text):
             yield {"type": "delta", "text": piece}
@@ -146,6 +147,7 @@ class AssistantOrchestrator:
             last_user.content,
             retrieved,
             limit=self._settings.retrieval_limit,
+            version=self._settings.prompt_version,
         )
         provider_messages = [
             {"role": "system", "content": prompt},
@@ -167,6 +169,7 @@ class AssistantOrchestrator:
             "contentSource": self._content.source,
             "retrievalMode": "lexical",
             "rerankMode": "rrf",
+            "promptVersion": self._settings.prompt_version,
         }
 
         collected: list[str] = []

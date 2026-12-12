@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Database, LayoutDashboard } from "lucide-react";
+import { Activity, Database, LayoutDashboard, Radio } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const items = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
+  { href: "/admin/ops", label: "Live ops", icon: Radio },
   { href: "/admin/integrations", label: "Integrations", icon: Activity },
   { href: "/admin/content", label: "Content", icon: Database },
 ];

@@ -490,18 +490,18 @@ export const projects: readonly Project[] = [
   {
     slug: "openmcp",
     title: "OpenMCP",
-    kicker: "A safer tool plane for agents",
+    kicker: "A discontinued tool-plane experiment",
     summary:
-      "An open-source foundation for exposing filesystem, Git, database, and terminal capabilities to agents through MCP contracts with deny-by-default policy.",
+      "An archived attempt to expose filesystem, Git, database, and terminal capabilities to agents through MCP contracts with deny-by-default policy.",
     description:
-      "OpenMCP is an engineering foundation for MCP-based developer tooling. The current repository focuses on contracts, security posture, and architecture; the server and agent implementations are explicitly planned, not presented as shipped.",
+      "OpenMCP was an early MCP developer-tool platform. It is discontinued: the design and repository foundation exist, but no MCP server, registry, or policy engine was ever shipped. The active project is the hybrid RAG portfolio.",
     year: "2026",
     category: "Tooling",
     repo: "Open-MCP-Tool-Integration-Platform",
-    featured: true,
-    status: "Bootstrap",
+    featured: false,
+    status: "Discontinued",
     role: "Architecture + foundation",
-    timeline: "Ongoing",
+    timeline: "Archived",
     problem:
       "Agents become useful when they can touch real development environments, but direct access to files, repositories, databases, and shells is dangerous without a controlled boundary.",
     approach: [

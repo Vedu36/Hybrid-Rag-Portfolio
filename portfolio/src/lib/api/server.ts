@@ -14,7 +14,13 @@ import type {
   BackendStatus,
   ChatMessagePayload,
   ContentSummary,
+  FeedbackPayload,
+  FeedbackSummary,
   GatewayStatus,
+  OpsHistory,
+  OpsSummary,
+  OpsTrace,
+  OpsTraceSummary,
   RagEvalReport,
   RagIngestResponse,
   RagReconcileResponse,
@@ -307,6 +313,96 @@ export function backendChatResponse(
     cache: "no-store",
     signal,
   });
+}
+
+export async function getOpsHistory(): Promise<OpsHistory | null> {
+  try {
+    const [summaryResponse, tracesResponse] = await Promise.all([
+      request("/v1/ops/summary", { method: "GET" }, 2_500),
+      request("/v1/ops/traces?limit=50", { method: "GET" }, 2_500),
+    ]);
+    if (!summaryResponse.ok || !tracesResponse.ok) return null;
+
+    const summary = (await summaryResponse.json()) as OpsSummary;
+    const traces = (await tracesResponse.json()) as {
+      traces: OpsTraceSummary[];
+      capacity: number;
+      count: number;
+    };
+    return {
+      summary,
+      traces: traces.traces,
+      count: traces.count,
+      capacity: traces.capacity,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function getOpsTrace(
+  traceId: string,
+): Promise<OpsTrace | null> {
+  try {
+    const response = await request(
+      `/v1/ops/traces/${encodeURIComponent(traceId)}`,
+      { method: "GET" },
+      2_500,
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as OpsTrace;
+  } catch {
+    return null;
+  }
+}
+
+export function backendOpsStream(signal: AbortSignal): Promise<Response> {
+  return fetch(backendUrl("/v1/ops/stream"), {
+    method: "GET",
+    headers: authHeaders(),
+    cache: "no-store",
+    signal,
+  });
+}
+
+export async function getFeedbackSummary(): Promise<FeedbackSummary | null> {
+  try {
+    const response = await request(
+      "/v1/feedback/summary",
+      { method: "GET" },
+      2_500,
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as FeedbackSummary;
+  } catch {
+    return null;
+  }
+}
+
+export async function submitFeedback(
+  payload: FeedbackPayload,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const response = await request(
+      "/v1/feedback",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      5_000,
+    );
+    if (!response.ok) {
+      const detail = await readErrorDetail(response);
+      return {
+        ok: false,
+        error: `Feedback could not be saved${detail ? `: ${detail}` : "."}`,
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: aiBackendUnavailableMessage() };
+  }
 }
 
 export { aiBackendUnavailableMessage, readErrorDetail };

@@ -62,6 +62,66 @@ export function getClientKey(request: Request, scope: string): string {
   return `${scope}:${ip}`;
 }
 
+interface UpstashReply {
+  result?: unknown;
+  error?: string;
+}
+
+/**
+ * Distributed fixed-window limiter backed by Upstash Redis REST.
+ *
+ * Falls back to the in-process limiter when Upstash is not configured or the
+ * call fails, so a local run and a Redis outage both keep the site available.
+ * The fallback is per instance; production should configure Upstash.
+ */
+export async function checkRateLimitAsync(
+  key: string,
+  limit: number,
+  windowMs: number,
+): Promise<RateLimitResult> {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, "");
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) {
+    return checkRateLimit(key, limit, windowMs);
+  }
+
+  try {
+    const redisKey = `portfolio-ratelimit:${key}`;
+    const response = await fetch(`${url}/pipeline`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify([
+        ["INCR", redisKey],
+        ["PEXPIRE", redisKey, windowMs, "NX"],
+        ["PTTL", redisKey],
+      ]),
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`Upstash returned ${response.status}.`);
+
+    const replies = (await response.json()) as UpstashReply[];
+    const count = Number(replies[0]?.result);
+    if (!Number.isFinite(count) || count < 1) {
+      throw new Error("Upstash returned an invalid counter.");
+    }
+    const ttl = Number(replies[2]?.result);
+    const resetAt =
+      Date.now() + (Number.isFinite(ttl) && ttl > 0 ? ttl : windowMs);
+
+    return {
+      allowed: count <= limit,
+      remaining: Math.max(0, limit - count),
+      resetAt,
+      limit,
+    };
+  } catch {
+    return checkRateLimit(key, limit, windowMs);
+  }
+}
+
 export function resetRateLimitsForTests() {
   buckets.clear();
 }

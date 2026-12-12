@@ -19,7 +19,7 @@ the right default for a portfolio Q&A surface, but it cannot:
 4. Let an operator reason about what the agent did, with per-session ownership
    and an audit trail.
 
-The OpenMCP contract still applies: local-first, free to run, deny by default,
+The project contract still applies: local-first, free to run, deny by default,
 validate at the boundary, treat tool output as untrusted, and keep the local
 loop fast. `/v1/chat` is a working surface and must not regress.
 

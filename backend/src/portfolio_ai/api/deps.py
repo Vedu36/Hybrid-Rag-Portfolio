@@ -19,6 +19,7 @@ from portfolio_ai.agent.session import (
 from portfolio_ai.cache import TTLCache
 from portfolio_ai.config import Settings
 from portfolio_ai.content import ContentStore
+from portfolio_ai.feedback import FeedbackStore
 from portfolio_ai.llm import LlmGateway
 from portfolio_ai.memory import ConversationStore
 from portfolio_ai.observability import TraceStore
@@ -63,6 +64,16 @@ def get_orchestrator(request: Request) -> AssistantOrchestrator:
 
 def get_rag(request: Request) -> RagService | None:
     return cast(RagService | None, getattr(request.app.state, "rag", None))
+
+
+def require_feedback(request: Request) -> FeedbackStore:
+    store = getattr(request.app.state, "feedback", None)
+    if store is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Visitor feedback is disabled.",
+        )
+    return cast(FeedbackStore, store)
 
 
 def require_rag(

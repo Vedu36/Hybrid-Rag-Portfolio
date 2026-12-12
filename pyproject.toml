@@ -1,13 +1,15 @@
 [project]
+# Distribution name retained for compatibility with existing imports and CI.
+# The project itself is the Hybrid RAG Portfolio; see README.md.
 name = "openmcp"
 version = "0.1.0"
-description = "Open-source developer tool integration platform built on the Model Context Protocol."
+description = "AI engineer portfolio with hybrid RAG, an LLM gateway, a LangGraph agent, and live operations."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "OpenMCP Contributors" }]
-keywords = ["mcp", "model-context-protocol", "ai-agents", "developer-tools"]
+keywords = ["rag", "langgraph", "llm-gateway", "observability", "ai-agents", "portfolio"]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Intended Audience :: Developers",

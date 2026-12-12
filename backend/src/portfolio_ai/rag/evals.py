@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +25,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_EVAL_FILE = Path(__file__).resolve().parents[3] / "evals" / "rag_cases.json"
 
+THRESHOLD_KEYS = ("recallAtK", "mrr", "citationAccuracy", "faithfulness")
+
 
 class EvalDataError(RuntimeError):
     """The committed evaluation dataset is missing or malformed."""
@@ -34,7 +38,33 @@ class EvalCase:
     expected_documents: tuple[str, ...]
 
 
-def load_cases(path: Path = DEFAULT_EVAL_FILE) -> tuple[str, tuple[EvalCase, ...]]:
+@dataclass(frozen=True, slots=True)
+class EvalDataset:
+    name: str
+    version: str
+    thresholds: Mapping[str, float]
+    cases: tuple[EvalCase, ...]
+
+
+def _parse_thresholds(value: object) -> dict[str, float]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise EvalDataError("Evaluation thresholds must be an object.")
+    thresholds: dict[str, float] = {}
+    for key, raw in value.items():
+        if key not in THRESHOLD_KEYS:
+            raise EvalDataError(f"Unknown evaluation threshold: {key}")
+        if not isinstance(raw, (int, float)) or isinstance(raw, bool):
+            raise EvalDataError(f"Threshold {key} must be numeric.")
+        number = float(raw)
+        if not math.isfinite(number) or not 0.0 <= number <= 1.0:
+            raise EvalDataError(f"Threshold {key} must be between 0 and 1.")
+        thresholds[key] = number
+    return thresholds
+
+
+def load_dataset(path: Path = DEFAULT_EVAL_FILE) -> EvalDataset:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -42,9 +72,13 @@ def load_cases(path: Path = DEFAULT_EVAL_FILE) -> tuple[str, tuple[EvalCase, ...
     if not isinstance(payload, dict):
         raise EvalDataError("The RAG evaluation dataset must be an object.")
     name = payload.get("name")
+    version = payload.get("version", "unversioned")
     cases_raw = payload.get("cases")
     if not isinstance(name, str) or not isinstance(cases_raw, list):
         raise EvalDataError("The RAG evaluation dataset is missing name or cases.")
+    if not isinstance(version, str) or not version.strip():
+        raise EvalDataError("The RAG evaluation dataset version must be a string.")
+    thresholds = _parse_thresholds(payload.get("thresholds"))
     cases: list[EvalCase] = []
     for entry in cases_raw:
         if not isinstance(entry, dict):
@@ -58,7 +92,49 @@ def load_cases(path: Path = DEFAULT_EVAL_FILE) -> tuple[str, tuple[EvalCase, ...
         cases.append(EvalCase(question=question.strip(), expected_documents=tuple(expected)))
     if not cases:
         raise EvalDataError("The RAG evaluation dataset contains no usable cases.")
-    return name, tuple(cases)
+    return EvalDataset(
+        name=name,
+        version=version.strip(),
+        thresholds=thresholds,
+        cases=tuple(cases),
+    )
+
+
+def load_cases(path: Path = DEFAULT_EVAL_FILE) -> tuple[str, tuple[EvalCase, ...]]:
+    dataset = load_dataset(path)
+    return dataset.name, dataset.cases
+
+
+def _threshold_gate(
+    *,
+    recall_at_k: float,
+    mrr: float,
+    citation_accuracy: float | None,
+    faithfulness: float | None,
+    thresholds: Mapping[str, float],
+) -> tuple[bool | None, list[str], list[str]]:
+    """Return (passed, failed, unchecked) without inventing unmeasured scores."""
+
+    measured = {
+        "recallAtK": recall_at_k,
+        "mrr": mrr,
+        "citationAccuracy": citation_accuracy,
+        "faithfulness": faithfulness,
+    }
+    failed: list[str] = []
+    unchecked: list[str] = []
+    evaluated = 0
+    for key, threshold in thresholds.items():
+        value = measured[key]
+        if value is None:
+            unchecked.append(key)
+            continue
+        evaluated += 1
+        if value < threshold:
+            failed.append(key)
+    if evaluated == 0:
+        return None, failed, unchecked
+    return not failed, failed, unchecked
 
 
 async def run_rag_evals(
@@ -70,7 +146,8 @@ async def run_rag_evals(
     generate: bool = True,
     path: Path = DEFAULT_EVAL_FILE,
 ) -> RagEvalReport:
-    name, cases = load_cases(path)
+    dataset = load_dataset(path)
+    cases = dataset.cases
     results: list[RagEvalCaseResult] = []
     recalls: list[float] = []
     reciprocal_ranks: list[float] = []
@@ -157,23 +234,45 @@ async def run_rag_evals(
         method = "llm-judge (Groq)"
     else:
         method = "not run"
+    recall_at_k = round(sum(recalls) / total, 4) if total else 0.0
+    mrr = round(sum(reciprocal_ranks) / total, 4) if total else 0.0
+    citation = round(sum(citation_scores) / len(citation_scores), 4) if citation_scores else None
+    faithfulness = (
+        round(sum(faithfulness_scores) / len(faithfulness_scores), 4)
+        if faithfulness_scores
+        else None
+    )
+    passed, failed, unchecked = _threshold_gate(
+        recall_at_k=recall_at_k,
+        mrr=mrr,
+        citation_accuracy=citation,
+        faithfulness=faithfulness,
+        thresholds=dataset.thresholds,
+    )
     return RagEvalReport(
-        dataset=name,
+        dataset=dataset.name,
+        dataset_version=dataset.version,
         k=k,
         cases=results,
-        recall_at_k=round(sum(recalls) / total, 4) if total else 0.0,
-        mrr=round(sum(reciprocal_ranks) / total, 4) if total else 0.0,
-        citation_accuracy=(
-            round(sum(citation_scores) / len(citation_scores), 4) if citation_scores else None
-        ),
-        faithfulness=(
-            round(sum(faithfulness_scores) / len(faithfulness_scores), 4)
-            if faithfulness_scores
-            else None
-        ),
+        recall_at_k=recall_at_k,
+        mrr=mrr,
+        citation_accuracy=citation,
+        faithfulness=faithfulness,
         faithfulness_method=method,
         judged_cases=judged,
+        thresholds=dict(dataset.thresholds),
+        passed=passed,
+        failed_checks=failed,
+        unchecked_checks=unchecked,
     )
 
 
-__all__ = ["DEFAULT_EVAL_FILE", "EvalDataError", "load_cases", "run_rag_evals"]
+__all__ = [
+    "DEFAULT_EVAL_FILE",
+    "THRESHOLD_KEYS",
+    "EvalDataError",
+    "EvalDataset",
+    "load_cases",
+    "load_dataset",
+    "run_rag_evals",
+]

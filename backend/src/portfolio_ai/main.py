@@ -28,6 +28,7 @@ from portfolio_ai.agent.session import SessionSigner
 from portfolio_ai.agent.tools import ToolExecutor, build_default_tools
 from portfolio_ai.api import agent as agent_api
 from portfolio_ai.api import chat as chat_api
+from portfolio_ai.api import feedback as feedback_api
 from portfolio_ai.api import gateway as gateway_api
 from portfolio_ai.api import live as live_api
 from portfolio_ai.api import ops as ops_api
@@ -36,6 +37,11 @@ from portfolio_ai.api import webhooks as webhooks_api
 from portfolio_ai.cache import TTLCache
 from portfolio_ai.config import Settings
 from portfolio_ai.content import ContentStore
+from portfolio_ai.feedback import (
+    FeedbackStore,
+    InMemoryFeedbackStore,
+    PostgresFeedbackStore,
+)
 from portfolio_ai.gateway.cache import build_cache_registry
 from portfolio_ai.gateway.resilience import CircuitBreakerRegistry
 from portfolio_ai.gateway.routing import ModelRouter
@@ -44,6 +50,8 @@ from portfolio_ai.llm import LlmGateway
 from portfolio_ai.memory import ConversationStore
 from portfolio_ai.observability import LangfuseExporter, TraceMiddleware, TraceStore
 from portfolio_ai.orchestrator import AssistantOrchestrator
+from portfolio_ai.prompt import resolve_prompt_rules
+from portfolio_ai.rag.prompt import resolve_rag_rules
 from portfolio_ai.rag.service import RagService, RagServiceError
 from portfolio_ai.retrieval import RetrievedChunk
 
@@ -56,6 +64,10 @@ def create_app(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     resolved = settings or Settings()
+    # Fail fast: an unknown prompt variant would otherwise surface only when a
+    # visitor sends a message.
+    resolve_prompt_rules(resolved.prompt_version)
+    resolve_rag_rules(resolved.prompt_version)
     ops_store = (
         TraceStore(
             capacity=resolved.ops_trace_capacity,
@@ -136,6 +148,13 @@ def create_app(
             rag=rag,
         )
 
+        feedback_store: FeedbackStore | None = None
+        if resolved.feedback_enabled:
+            if rag is not None:
+                feedback_store = PostgresFeedbackStore(rag.repository.pool)
+            else:
+                feedback_store = InMemoryFeedbackStore(max_entries=resolved.feedback_max_entries)
+
         agent_runtime: AgentRuntime | None = None
         agent_graph: Any = None
         agent_signer: SessionSigner | None = None
@@ -197,6 +216,7 @@ def create_app(
         app.state.cache_registry = cache_registry
         app.state.orchestrator = orchestrator
         app.state.rag = rag
+        app.state.feedback = feedback_store
         app.state.agent_runtime = agent_runtime
         app.state.agent_graph = agent_graph
         app.state.agent_signer = agent_signer
@@ -220,7 +240,7 @@ def create_app(
 
         logger.info(
             "portfolio-ai ready: provider=%s model=%s content=%s projects=%d chunks=%d "
-            "rag=%s cache=%s reconcile=%s ops=%s langfuse=%s",
+            "rag=%s cache=%s reconcile=%s ops=%s langfuse=%s feedback=%s",
             resolved.ai_provider,
             resolved.model,
             content.source,
@@ -231,6 +251,11 @@ def create_app(
             "on" if reconcile_task else "off",
             "on" if ops_store else "off",
             "on" if langfuse_task else "off",
+            "postgres"
+            if isinstance(feedback_store, PostgresFeedbackStore)
+            else "memory"
+            if feedback_store is not None
+            else "off",
         )
         try:
             yield
@@ -273,6 +298,7 @@ def create_app(
     app.include_router(chat_api.router, prefix="/v1", tags=["chat"])
     app.include_router(agent_api.router, prefix="/v1", tags=["agent"])
     app.include_router(agent_api.admin_router, prefix="/v1", tags=["agent-admin"])
+    app.include_router(feedback_api.router, prefix="/v1", tags=["feedback"])
     app.include_router(ops_api.public_router, prefix="/v1", tags=["status"])
     app.include_router(ops_api.protected_router, prefix="/v1", tags=["operations"])
     if ops_store is not None:

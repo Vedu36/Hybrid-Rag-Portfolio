@@ -1,112 +1,113 @@
-# OpenMCP
+# Hybrid RAG Portfolio
 
-OpenMCP is an open-source developer tool integration platform built on the
-[Model Context Protocol](https://modelcontextprotocol.io/) (MCP). It is being
-designed so AI agents can discover and use developer tools — filesystem, Git,
-databases, and controlled terminal execution — through standardized, secure
-contracts.
+An AI engineer portfolio and working reference implementation. A Next.js site is
+backed by a FastAPI AI service that provides retrieval-grounded streaming chat,
+verified citations, an LLM gateway with routing and caching, a LangGraph agent
+with durable memory, real-time operations tracing, reproducible RAG evaluation,
+and visitor feedback.
 
-> **Status: bootstrap (OpenMCP platform).** The platform in `src/openmcp/` is
-> still the engineering foundation: no MCP server, registry, policy engine, or
-> tool server is implemented yet. Platform capabilities below are planned and
-> are not implemented there.
+> **Status.** Portfolio phases 1-5 are implemented and covered by automated tests.
+> Deployment documentation exists, but no live Vercel/Supabase/Upstash/Groq
+> deployment has been verified from this repository. Nothing here is
+> production-ready.
 >
-> **Portfolio demo (implemented separately).** `portfolio/` (Next.js) and
-> `backend/` (FastAPI) contain a working AI engineer portfolio: a
-> retrieval-grounded streaming assistant, hybrid RAG with citations, an LLM
-> gateway with model routing and a version-aware cache, and a LangGraph agent
-> with signed sessions, durable memory, and human-in-the-loop approvals.
-> `backend/evals/cache_bench_*.json` records a measured cache benchmark. This is
-> a separate demonstration application, not the OpenMCP platform. Portfolio
-> Phase 5 (real-time operations, evaluation, and production hardening) is in
-> progress. See [`portfolio/README.md`](portfolio/README.md),
-> [`backend/README.md`](backend/README.md), and [`ROADMAP.md`](ROADMAP.md).
->
-> Nothing in this repository is production-ready.
+> **OpenMCP is discontinued.** This repository previously hosted an MCP
+> developer-tool platform. That work is no longer maintained. Its design notes
+> are archived in [`docs/archive/`](docs/archive/). The `openmcp` distribution
+> name and `src/openmcp/` package remain only for import, test, and CI
+> compatibility; they are not the product.
 
-## Why OpenMCP
+## What works
 
-AI agents become useful when they can act on real development environments, but
-direct access to files, repositories, databases, and shells is risky. OpenMCP is
-designed to provide a small, inspectable layer that will make those capabilities:
+| Area | Implementation | Status |
+| --- | --- | --- |
+| Site and server boundary | Next.js owns UI, SEO, GitHub content, PDF, admin; FastAPI owns AI concerns; service token stays server-side | **Implemented** |
+| Streaming assistant | SSE chat with grounding, citations, and explicit provider errors | **Implemented** |
+| Hybrid RAG | FastEmbed dense retrieval + PostgreSQL BM25 + RRF, citation verification, abstention | **Implemented** |
+| LLM gateway | Complexity routing, retries with jitter, circuit breakers, token budgets, versioned cache | **Implemented** |
+| Agent | LangGraph routing, read-only tools, signed sessions, SQLite/Postgres checkpoints, durable memory, HITL approvals | **Implemented** |
+| Operations console | Sanitized request traces, SSE live feed, cache/retrieval/model/tool events, latency percentiles, Langfuse export status | **Implemented** |
+| Evaluation | Versioned dataset with targets, measured-only pass/fail, regression comparison, prompt versioning | **Implemented** |
+| Feedback | Assistant controls, protected API, Postgres or bounded in-memory store, admin aggregates | **Implemented** |
+| Security | Admin session auth, service tokens, input validation, distributed Upstash rate limiting with fallback, categorical prompt-injection signals | **Implemented** |
+| Deployment | Vercel + Supabase + Upstash + Groq guide, migrations, environment reference | **Documented; not exercised** |
 
-- **Discoverable** — tools will advertise schemas, capabilities, and risk levels.
-- **Standardized** — integrations will use MCP contracts instead of bespoke glue.
-- **Secure** — access will be denied by default and mediated by explicit policy.
-- **Observable** — every tool decision and invocation will be traceable.
-- **Evaluable** — reliability and safety will be measured, not assumed.
-
-## Planned capabilities
-
-| Capability | Status |
-| --- | --- |
-| Repository bootstrap and engineering foundation | **Implemented** |
-| Python package skeleton and tooling configuration | **Implemented** |
-| OpenCode skills, agents, and slash commands | **Implemented** |
-| Portfolio demo: hybrid RAG with verified citations | **Implemented (separate demo)** |
-| Portfolio demo: LLM gateway, routing, cache, and freshness | **Implemented (separate demo)** |
-| Portfolio demo: LangGraph agent, sessions, and durable memory | **Implemented (separate demo)** |
-| Portfolio demo: real-time AI operations console and evaluation | **In progress (Phase 5)** |
-| MCP tool contract and schema validation | **Planned** |
-| Read-only filesystem MCP server | **Planned** |
-| Git inspection MCP server | **Planned** |
-| Database query MCP server | **Planned** |
-| Controlled terminal execution MCP server | **Planned** |
-| Tool registry and discovery | **Planned** |
-| LangGraph agent orchestration (platform) | **Planned** |
-| Local inference through Ollama (platform) | **Planned** |
-| Langfuse observability (platform) | **Planned** |
-| Evaluation harness (platform) | **Planned** |
-| Benchmarks (platform) | **Methodology only; no results** |
-
-Planned functionality is described in `ARCHITECTURE.md` and `ROADMAP.md`.
-Nothing in this repository should be treated as production-ready.
+Evaluation results are reported only from measured runs. The repository contains
+one measured cache/gateway benchmark; it does not contain a fabricated
+production or model-quality score.
 
 ## Quick start
 
-Prerequisites:
+Prerequisites: Python 3.12, [uv](https://docs.astral.sh/uv/), Node.js, and npm.
 
-- Python 3.11 or newer
-- [uv](https://docs.astral.sh/uv/)
-- Git
+AI backend:
 
 ```sh
+cd backend
 uv sync
-uv run pytest
-uv run ruff check .
-uv run mypy src
+cp .env.example .env
+uv run uvicorn portfolio_ai.main:app --reload
 ```
 
-There is no CLI or runnable MCP server yet. The current package only verifies
-that the import path and tooling work.
+Site:
 
-The portfolio demo is set up separately:
+```sh
+cd portfolio
+npm install
+cp .env.example .env.local
+npm run dev
+```
+
+The backend runs without Supabase (lexical retrieval fallback, in-memory cache
+and feedback) and without a paid model (local Ollama is the default provider).
+Supabase enables pgvector RAG, durable agent memory, and durable feedback. See
 [`backend/README.md`](backend/README.md) and
-[`portfolio/README.md`](portfolio/README.md).
+[`portfolio/README.md`](portfolio/README.md) for the full setup.
+
+## Verification
+
+```sh
+# Backend
+cd backend
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy src
+uv run pytest -q
+
+# Site
+cd portfolio
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+The root `uv run pytest` only smoke-tests the legacy `openmcp` compatibility
+package.
 
 ## Repository layout
 
 ```text
 .
+├── .github/            # CI for the platform package, backend, and site
 ├── .opencode/          # OpenCode skills, agents, commands, and policy
-├── backend/            # FastAPI AI service for the portfolio demo
-├── benchmarks/         # Benchmark workspace and methodology notes
-├── docs/               # Documentation index and ADRs
-│   └── adr/            # Decision records 0001-0004 (portfolio demo)
-├── portfolio/          # Next.js portfolio demo
-├── src/openmcp/        # Python package (bootstrap only)
-├── tests/              # Automated tests
-├── .env.example        # Local environment placeholders; no secrets
-├── .gitignore          # Ignored local, generated, and credential files
-├── .python-version     # Development interpreter pin
+├── backend/            # FastAPI AI service (RAG, gateway, agent, ops, evals)
+│   ├── evals/          # Versioned eval dataset and benchmark scripts
+│   ├── migrations/     # Postgres/pgvector schema
+│   ├── src/portfolio_ai/
+│   └── tests/
+├── benchmarks/         # Benchmark methodology workspace
+├── docs/               # Documentation index, ADRs, deployment, archive
+├── portfolio/          # Next.js site and admin console
+├── src/openmcp/        # Legacy compatibility package (discontinued platform)
+├── tests/              # Root package smoke test only
 ├── AGENTS.md           # Operating contract for coding agents
-├── ARCHITECTURE.md     # System design and component boundaries
-├── EVALUATION.md       # Evaluation strategy and success criteria
-├── LICENSE             # Apache-2.0
+├── ARCHITECTURE.md     # Implemented architecture and boundaries
+├── EVALUATION.md       # Evaluation strategy and current evidence
 ├── METRICS.md          # Metrics and benchmarking methodology
 ├── README.md           # Project overview
-├── ROADMAP.md          # Phased implementation plan
-├── pyproject.toml      # Project metadata and tooling configuration
+├── ROADMAP.md          # Project phases and status
+├── pyproject.toml      # Legacy package metadata and tooling
 └── uv.lock             # Reproducible dependency resolution
 ```
 
@@ -116,17 +117,20 @@ The portfolio demo is set up separately:
 - [Roadmap](ROADMAP.md)
 - [Metrics and benchmarking](METRICS.md)
 - [Evaluation strategy](EVALUATION.md)
+- [Deployment guide](docs/DEPLOYMENT.md)
 - [Documentation index](docs/README.md)
 
 ## Development principles
 
-- Free and open-source stack only; no paid APIs or mandatory cloud services.
-- Local-first inference through Ollama when LLM integration begins.
+- Free and open-source stack only; cloud services are optional integrations.
+- Local-first by default: Ollama, in-memory cache, and no mandatory network
+  dependency for tests.
 - Security and observability are design inputs, not later additions.
 - Small, independently testable changes with explicit acceptance criteria.
-- No performance claims without reproducible measurements.
+- No performance or quality claims without reproducible measurements.
 
-See `AGENTS.md` for the full engineering and agentic coding contract.
+See [`AGENTS.md`](AGENTS.md) for the full engineering and agentic coding
+contract.
 
 ## License
 

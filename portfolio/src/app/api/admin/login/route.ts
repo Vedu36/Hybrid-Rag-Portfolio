@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
-  checkRateLimit,
+  checkRateLimitAsync,
   getClientKey,
 } from "@/lib/rate-limit";
 import {
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const limit = checkRateLimit(
+  const limit = await checkRateLimitAsync(
     getClientKey(request, "admin-login"),
     5,
     10 * 60_000,

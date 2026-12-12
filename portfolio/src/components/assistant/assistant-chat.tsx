@@ -3,11 +3,14 @@
 import {
   ArrowUp,
   Bot,
+  Check,
   ExternalLink,
   Loader2,
   RotateCcw,
   Sparkles,
   Square,
+  ThumbsDown,
+  ThumbsUp,
   User,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -23,6 +26,70 @@ interface Message {
   error?: boolean;
   citations?: RagCitation[];
   abstained?: boolean;
+  traceId?: string;
+}
+
+function FeedbackControls({
+  traceId,
+  conversationId,
+}: {
+  traceId?: string;
+  conversationId: string;
+}) {
+  const [sent, setSent] = useState<"up" | "down" | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const submit = async (rating: number) => {
+    if (sent || pending) return;
+    setPending(true);
+    try {
+      const response = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rating, traceId, conversationId }),
+      });
+      if (response.ok) setSent(rating >= 4 ? "up" : "down");
+    } catch {
+      // Feedback is best-effort; a failure must not disturb the answer.
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 flex items-center gap-2 border-t border-line/70 pt-2">
+      <span className="font-mono text-[0.5rem] uppercase tracking-[0.12em] text-muted">
+        Helpful?
+      </span>
+      {sent ? (
+        <span className="inline-flex items-center gap-1 font-mono text-[0.55rem] text-signal">
+          <Check className="size-3" aria-hidden="true" />
+          Thanks for the feedback
+        </span>
+      ) : (
+        <>
+          <button
+            type="button"
+            aria-label="Mark this answer helpful"
+            disabled={pending}
+            onClick={() => void submit(5)}
+            className="rounded border border-line p-1 text-muted transition-colors hover:border-signal/40 hover:text-signal disabled:opacity-50"
+          >
+            <ThumbsUp className="size-3" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label="Mark this answer unhelpful"
+            disabled={pending}
+            onClick={() => void submit(2)}
+            className="rounded border border-line p-1 text-muted transition-colors hover:border-ember/40 hover:text-ember disabled:opacity-50"
+          >
+            <ThumbsDown className="size-3" aria-hidden="true" />
+          </button>
+        </>
+      )}
+    </div>
+  );
 }
 
 function createId() {
@@ -230,6 +297,15 @@ export function AssistantChat({
         } | null;
         throw new Error(
           body?.error ?? `The assistant returned HTTP ${response.status}.`,
+        );
+      }
+
+      const traceId = response.headers.get("X-Trace-Id") ?? undefined;
+      if (traceId) {
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === assistantId ? { ...message, traceId } : message,
+          ),
         );
       }
 
@@ -454,6 +530,12 @@ export function AssistantChat({
                         message.citations &&
                         message.citations.length > 0 ? (
                           <CitationList citations={message.citations} />
+                        ) : null}
+                        {message.role === "assistant" && !message.error ? (
+                          <FeedbackControls
+                            traceId={message.traceId}
+                            conversationId={conversationId}
+                          />
                         ) : null}
                       </>
                     ) : (

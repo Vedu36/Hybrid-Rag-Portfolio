@@ -165,6 +165,14 @@ class Settings(BaseSettings):
 
     content_file: Path = DEFAULT_CONTENT_FILE
     content_source_url: str | None = None
+    # Selects an append-only prompt variant; the value is stored in traces and
+    # chat metadata so an answer can be tied to the rules that produced it.
+    prompt_version: str = Field(default="v1", pattern=r"^[a-z0-9][a-z0-9._-]{0,31}$")
+
+    # Visitor feedback is accepted through the service-token-protected proxy.
+    # Postgres retains it when configured; otherwise it is a bounded local buffer.
+    feedback_enabled: bool = True
+    feedback_max_entries: int = Field(default=1000, ge=10, le=50_000)
 
     retrieval_limit: int = Field(default=3, ge=1, le=10)
     cache_ttl_seconds: int = Field(default=300, ge=1, le=86_400)
