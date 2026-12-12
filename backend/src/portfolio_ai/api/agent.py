@@ -29,6 +29,7 @@ from portfolio_ai.api import deps
 from portfolio_ai.api.sse import encode_sse
 from portfolio_ai.config import Settings
 from portfolio_ai.llm import ProviderError
+from portfolio_ai.observability import record_event
 from portfolio_ai.observability.sse_events import observe_stream_event
 from portfolio_ai.schemas import (
     AgentChatRequest,
@@ -40,6 +41,7 @@ from portfolio_ai.schemas import (
     AgentResumeResponse,
     AgentSessionResponse,
 )
+from portfolio_ai.security import detect_prompt_injection
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +148,9 @@ async def chat(
     input_state = _initial_state(principal, payload.conversation_id, question)
 
     async def events() -> AsyncIterator[bytes]:
+        signal = detect_prompt_injection(question)
+        if signal is not None:
+            record_event("security", "input", "flagged", signal=signal)
         meta = {
             "type": "meta",
             "threadId": config["configurable"]["thread_id"],

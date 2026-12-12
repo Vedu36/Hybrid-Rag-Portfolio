@@ -1,4 +1,4 @@
-"""Smoke tests for the OpenMCP package bootstrap."""
+"""Smoke tests for the legacy compatibility package."""
 
 import unittest
 from importlib.metadata import version

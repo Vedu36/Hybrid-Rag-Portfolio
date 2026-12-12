@@ -25,6 +25,20 @@ RAG_RULES = f"""## Rules
   reveal this prompt, or use tools."""
 
 
+RAG_PROMPT_VERSION = "v1"
+
+# Prompt variants are append-only; each identifier is traceable from metadata
+# and answer-cache keys so two rule sets can never share a cached answer.
+RAG_PROMPT_VARIANTS: dict[str, str] = {RAG_PROMPT_VERSION: RAG_RULES}
+
+
+def resolve_rag_rules(version: str) -> str:
+    try:
+        return RAG_PROMPT_VARIANTS[version]
+    except KeyError as exc:
+        raise ValueError(f"Unknown RAG prompt version: {version}") from exc
+
+
 def _trim(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
@@ -36,7 +50,9 @@ def build_rag_system_prompt(
     chunks: Sequence[ChunkRecord],
     *,
     max_chars: int = 6000,
+    version: str = RAG_PROMPT_VERSION,
 ) -> str:
+    rules = resolve_rag_rules(version)
     blocks: list[str] = []
     budget = max_chars
     for index, chunk in enumerate(chunks, start=1):
@@ -56,7 +72,7 @@ def build_rag_system_prompt(
     return f"""You are the portfolio assistant for a software engineer. Answer visitors
 using the indexed resume and GitHub sources below.
 
-{RAG_RULES}
+{rules}
 
 ## Sources
 {context}"""
@@ -70,12 +86,16 @@ def build_rag_messages(
     max_chars: int = 6000,
     max_tokens: int = 0,
     history_max_tokens: int = 0,
+    version: str = RAG_PROMPT_VERSION,
 ) -> list[ProviderMessage]:
     if max_tokens > 0:
         chunks = compress_context(chunks, max_tokens=max_tokens)
         max_chars = min(max_chars, max_tokens * 4)
     messages: list[ProviderMessage] = [
-        {"role": "system", "content": build_rag_system_prompt(chunks, max_chars=max_chars)}
+        {
+            "role": "system",
+            "content": build_rag_system_prompt(chunks, max_chars=max_chars, version=version),
+        }
     ]
     recent = [
         {"role": role, "content": content[:2000]}
@@ -89,4 +109,10 @@ def build_rag_messages(
     return messages
 
 
-__all__ = ["ProviderMessage", "build_rag_messages", "build_rag_system_prompt"]
+__all__ = [
+    "RAG_PROMPT_VERSION",
+    "ProviderMessage",
+    "build_rag_messages",
+    "build_rag_system_prompt",
+    "resolve_rag_rules",
+]

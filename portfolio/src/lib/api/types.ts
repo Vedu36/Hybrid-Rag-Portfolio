@@ -176,6 +176,36 @@ export type OpsStreamEvent =
   | ({ type: "trace-event" } & OpsTraceEvent)
   | { type: "trace-end"; trace: OpsTraceSummary };
 
+export type FeedbackReason = "inaccurate" | "slow" | "unhelpful" | "other";
+
+export interface FeedbackPayload {
+  rating: number;
+  reason?: FeedbackReason;
+  comment?: string;
+  traceId?: string;
+  conversationId?: string;
+}
+
+export interface FeedbackRecent {
+  id: string;
+  createdAt: string;
+  rating: number;
+  helpful: boolean;
+  reason: string | null;
+  comment: string | null;
+  traceId: string | null;
+}
+
+export interface FeedbackSummary {
+  total: number;
+  averageRating: number | null;
+  helpfulRate: number | null;
+  commentCount: number;
+  byReason: Record<string, number>;
+  byPromptVersion: Record<string, number>;
+  recent: FeedbackRecent[];
+}
+
 export interface ChatMessagePayload {
   role: "user" | "assistant";
   content: string;
@@ -300,6 +330,7 @@ export interface RagEvalCaseResult {
 
 export interface RagEvalReport {
   dataset: string;
+  datasetVersion?: string;
   k: number;
   cases: RagEvalCaseResult[];
   recallAtK: number;
@@ -308,6 +339,10 @@ export interface RagEvalReport {
   faithfulness: number | null;
   faithfulnessMethod: string;
   judgedCases: number;
+  thresholds?: Record<string, number>;
+  passed?: boolean | null;
+  failedChecks?: string[];
+  uncheckedChecks?: string[];
 }
 
 export interface GatewayRouterSnapshot {

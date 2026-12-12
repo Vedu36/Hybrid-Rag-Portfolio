@@ -121,6 +121,7 @@ async def test_answer_cache_rejects_old_versions_even_on_an_exact_key_hit() -> N
         history="h",
         limit=5,
         task="answer",
+        prompt_version="v1",
     )
     # Simulate a stale write that survived invalidation: the payload still says v1.
     await registry.set_json(key, {"version": "v1", "text": "stale"}, ttl_seconds=60)
@@ -137,6 +138,7 @@ async def test_answer_cache_accepts_matching_version() -> None:
         history="h",
         limit=5,
         task="answer",
+        prompt_version="v1",
     )
     await cache.store(
         version="v2",

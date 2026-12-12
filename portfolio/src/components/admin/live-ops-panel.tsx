@@ -4,11 +4,13 @@ import {
   Activity,
   CircleAlert,
   Loader2,
+  MessageSquareQuote,
   Radio,
   RefreshCw,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
+  FeedbackSummary,
   OpsHistory,
   OpsStreamEvent,
   OpsSummary,
@@ -20,6 +22,7 @@ import { cn } from "@/lib/utils";
 
 interface LiveOpsPanelProps {
   initial: OpsHistory | null;
+  feedback: FeedbackSummary | null;
 }
 
 type Connection = "connecting" | "live" | "offline";
@@ -61,12 +64,15 @@ function codeTone(code: number | null): string {
   return "border-emerald-500/40 text-emerald-300";
 }
 
-export function LiveOpsPanel({ initial }: LiveOpsPanelProps) {
+export function LiveOpsPanel({ initial, feedback: initialFeedback }: LiveOpsPanelProps) {
   const [summary, setSummary] = useState<OpsSummary | null>(
     initial?.summary ?? null,
   );
   const [traces, setTraces] = useState<OpsTraceSummary[]>(
     initial?.traces ?? [],
+  );
+  const [feedback, setFeedback] = useState<FeedbackSummary | null>(
+    initialFeedback,
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<OpsTrace | null>(null);
@@ -81,14 +87,20 @@ export function LiveOpsPanel({ initial }: LiveOpsPanelProps) {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const response = await fetch("/api/admin/ops", { cache: "no-store" });
-      if (!response.ok) {
+      const [historyResponse, feedbackResponse] = await Promise.all([
+        fetch("/api/admin/ops", { cache: "no-store" }),
+        fetch("/api/admin/feedback", { cache: "no-store" }),
+      ]);
+      if (!historyResponse.ok) {
         setError("Live operations are unavailable from the AI backend.");
         return;
       }
-      const history = (await response.json()) as OpsHistory;
+      const history = (await historyResponse.json()) as OpsHistory;
       setSummary(history.summary);
       setTraces(history.traces);
+      if (feedbackResponse.ok) {
+        setFeedback((await feedbackResponse.json()) as FeedbackSummary);
+      }
       setError(null);
     } catch {
       setError("Could not refresh the operations snapshot.");
@@ -264,6 +276,72 @@ export function LiveOpsPanel({ initial }: LiveOpsPanelProps) {
           }
         />
       </div>
+
+      <section className="rounded-2xl border border-line bg-ink/60 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-medium text-white">
+            <MessageSquareQuote className="size-4 text-signal" aria-hidden="true" />
+            Visitor feedback
+          </div>
+          <span className="font-mono text-[0.6rem] uppercase tracking-[0.14em] text-slate-500">
+            {feedback && feedback.total > 0
+              ? `${feedback.total} responses`
+              : "No responses yet"}
+          </span>
+        </div>
+        {feedback && feedback.total > 0 ? (
+          <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+            <div className="grid grid-cols-3 gap-2">
+              <Metric
+                label="Avg rating"
+                value={
+                  feedback.averageRating === null
+                    ? "—"
+                    : feedback.averageRating.toFixed(2)
+                }
+              />
+              <Metric
+                label="Helpful"
+                value={
+                  feedback.helpfulRate === null
+                    ? "—"
+                    : `${Math.round(feedback.helpfulRate * 100)}%`
+                }
+              />
+              <Metric
+                label="With comment"
+                value={String(feedback.commentCount)}
+              />
+            </div>
+            <ul className="max-h-40 space-y-2 overflow-y-auto">
+              {feedback.recent.map((entry) => (
+                <li
+                  key={entry.id}
+                  className="rounded-lg border border-line/70 bg-white/[0.02] px-3 py-2"
+                >
+                  <div className="flex items-center gap-2 font-mono text-[0.6rem] text-slate-400">
+                    <span className={statusTone(entry.helpful ? "ok" : "error")}>
+                      {entry.rating}/5
+                    </span>
+                    {entry.reason ? <span>· {entry.reason}</span> : null}
+                    <span className="ml-auto">{formatTime(entry.createdAt)}</span>
+                  </div>
+                  {entry.comment ? (
+                    <p className="mt-1 whitespace-pre-wrap text-xs text-slate-300">
+                      {entry.comment}
+                    </p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p className="mt-2 text-xs text-slate-500">
+            Helpful/unhelpful votes from the assistant appear here with average
+            rating and optional comments. Feedback never blocks an answer.
+          </p>
+        )}
+      </section>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.35fr)]">
         <div className="rounded-2xl border border-line bg-ink/60">

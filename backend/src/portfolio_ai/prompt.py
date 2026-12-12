@@ -20,6 +20,20 @@ PROMPT_RULES = """## Rules
 - If asked for contact details not listed, point to the GitHub profile instead of
   guessing."""
 
+PROMPT_VERSION = "v1"
+
+# Every executable prompt variant is registered here. A version string is stored
+# in traces and exposed in chat metadata so an answer can be tied to the rules
+# that produced it. Add a new variant instead of editing one in place.
+PROMPT_VARIANTS: dict[str, str] = {PROMPT_VERSION: PROMPT_RULES}
+
+
+def resolve_prompt_rules(version: str) -> str:
+    try:
+        return PROMPT_VARIANTS[version]
+    except KeyError as exc:
+        raise ValueError(f"Unknown prompt version: {version}") from exc
+
 
 def build_system_prompt(
     store: ContentStore,
@@ -27,7 +41,9 @@ def build_system_prompt(
     retrieved: list[RetrievedChunk] | None = None,
     *,
     limit: int = 3,
+    version: str = PROMPT_VERSION,
 ) -> str:
+    rules = resolve_prompt_rules(version)
     snapshot = store.snapshot
     site = snapshot.site
 
@@ -62,7 +78,7 @@ def build_system_prompt(
 
     return f"""{intro}
 
-{PROMPT_RULES}
+{rules}
 
 ## Profile
 Name: {site.name}

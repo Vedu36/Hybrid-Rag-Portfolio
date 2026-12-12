@@ -5,9 +5,9 @@ Motion, GSAP, and Three.js. Next.js owns the site, the UI, GitHub data, the
 resume PDF, and the operations console. Every AI concern lives in a separate
 Python FastAPI service in `../backend`.
 
-The application lives in `portfolio/` inside the OpenMCP repository. It is a
-self-contained Next.js app and does not modify the Python project at the
-repository root.
+The application lives in `portfolio/` inside the Hybrid RAG Portfolio
+repository. It is a self-contained Next.js app and does not modify the Python
+project at the repository root.
 
 ## What is implemented
 
@@ -33,10 +33,16 @@ repository root.
   probes, content inventory, cache revalidation, backend content reload, and a
   gateway card showing cache hit rates, model routing, token usage, circuit
   state, and webhook/reconciliation status.
+- Real-time operations console at `/admin/ops`: sanitized request traces stream
+  over SSE, with retrieval/cache/model/tool/approval events, latency percentiles,
+  errors, Langfuse export status, and visitor-feedback aggregates.
+- Assistant feedback controls (helpful/unhelpful) proxied to the backend and
+  stored durably when Supabase is configured.
 - GitHub webhook and scheduled reconciliation stay wired through the backend so
   indexed repository knowledge does not go stale silently.
-- Security headers, rate limiting, input validation, and read-only assistant
-  boundaries.
+- Security headers, input validation, distributed Upstash rate limiting when
+  configured, read-only assistant boundaries, and categorical prompt-injection
+  signals in traces.
 
 ## Two deployables
 
@@ -185,6 +191,12 @@ whether GitHub webhooks/reconciliation are configured. Cost appears as a dollar
 figure only when the backend operator has set token prices; otherwise the panel
 shows tokens and a "no price configured" label rather than inventing a rate.
 
+`/admin/ops` proxies the backend trace history and live SSE feed. Request rows
+open a sanitized timeline; prompts, answers, retrieved text, and session ids are
+never recorded. The page also reads feedback aggregates. Rate-limiting state is
+per process unless `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are
+set on Vercel. See [`../docs/DEPLOYMENT.md`](../docs/DEPLOYMENT.md).
+
 ## Verification
 
 Frontend, run from `portfolio/`:
@@ -308,4 +320,4 @@ backend/src/portfolio_ai/
 
 ## License
 
-Apache-2.0, consistent with the parent OpenMCP repository.
+Apache-2.0, consistent with the parent repository.

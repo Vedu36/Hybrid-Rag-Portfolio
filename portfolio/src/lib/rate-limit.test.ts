@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   checkRateLimit,
+  checkRateLimitAsync,
   getClientKey,
   resetRateLimitsForTests,
 } from "@/lib/rate-limit";
@@ -11,6 +12,12 @@ function requestWith(headers: Record<string, string>): Request {
 
 describe("rate limiting", () => {
   beforeEach(() => {
+    resetRateLimitsForTests();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     resetRateLimitsForTests();
   });
 
@@ -55,5 +62,52 @@ describe("rate limiting", () => {
     );
 
     expect(getClientKey(requestWith({}), "chat")).toBe("chat:local");
+  });
+
+  it("falls back to the in-process limiter without Upstash", async () => {
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
+
+    expect((await checkRateLimitAsync("chat:ip", 1, 60_000)).allowed).toBe(true);
+    expect((await checkRateLimitAsync("chat:ip", 1, 60_000)).allowed).toBe(false);
+  });
+
+  it("uses an Upstash pipeline when configured", async () => {
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.example.test");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "token");
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe("https://redis.example.test/pipeline");
+      expect(init?.method).toBe("POST");
+      expect(init?.headers).toMatchObject({
+        Authorization: "Bearer token",
+      });
+      return new Response(
+        JSON.stringify([{ result: 3 }, { result: 1 }, { result: 120_000 }]),
+        { status: 200 },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const before = Date.now();
+    const result = await checkRateLimitAsync("chat:ip", 2, 60_000);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(result.allowed).toBe(false);
+    expect(result.remaining).toBe(0);
+    expect(result.resetAt).toBeGreaterThanOrEqual(before + 119_000);
+  });
+
+  it("falls back when Upstash is unreachable", async () => {
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.example.test");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "token");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("network down");
+      }),
+    );
+
+    expect((await checkRateLimitAsync("login:ip", 1, 60_000)).allowed).toBe(true);
+    expect((await checkRateLimitAsync("login:ip", 1, 60_000)).allowed).toBe(false);
   });
 });

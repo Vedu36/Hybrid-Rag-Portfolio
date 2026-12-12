@@ -10,6 +10,8 @@ README.
 - [Roadmap](../ROADMAP.md) — phased implementation plan.
 - [Metrics](../METRICS.md) — metric definitions and benchmark methodology.
 - [Evaluation](../EVALUATION.md) — evaluation strategy and success criteria.
+- [Deployment](DEPLOYMENT.md) — Vercel, Supabase, Upstash, Groq, migrations,
+  environment variables, and security checklist.
 - [Agent contract](../AGENTS.md) — operating rules for coding agents.
 - [ADR 0001](adr/0001-nextjs-fastapi-ai-split.md) — portfolio AI split between
   Next.js and a Python FastAPI service.
@@ -25,14 +27,21 @@ README.
 
 ## Planned documents
 
-- MCP tool contracts and schema references.
-- Security model and threat-model updates.
-- Evaluation reports with raw evidence.
+- Security threat-model updates.
+- Evaluation reports with raw evidence from a recorded environment.
 - Contribution and release guides.
+
+## Archive
+
+- [OpenMCP platform design](archive/openmcp-platform.md) — discontinued; kept for
+  historical context only.
+- [OpenMCP platform roadmap](archive/openmcp-roadmap.md) — discontinued phases;
+  never implemented.
 
 ## Documentation rules
 
-- Label every capability as **Implemented**, **In progress**, or **Planned**.
+- Label every capability as **Implemented**, **Documented**, **Legacy**, or
+  **Planned**.
 - Distinguish targets from measured results.
 - Link to source files and reproduction commands where possible.
 - Do not publish performance or safety claims without evidence.

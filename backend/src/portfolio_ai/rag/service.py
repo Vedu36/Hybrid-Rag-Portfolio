@@ -562,7 +562,9 @@ class RagService:
     ) -> RagAnswer:
         search_filter = _to_filter(filters)
         effective_limit = limit or self._settings.rag_context_chunks
-        version = await self._versions.current_async()
+        # Prompt variants must never share a cached answer, so the prompt version
+        # is part of the cache generation, not only of the request messages.
+        version = f"{await self._versions.current_async()}:{self._settings.prompt_version}"
         dependencies = _dependencies(search_filter)
         cache_key: str | None = None
         embedding: list[float] | None = None
@@ -576,6 +578,7 @@ class RagService:
                 history=history_fingerprint(history),
                 limit=effective_limit,
                 task="answer",
+                prompt_version=self._settings.prompt_version,
             )
             cached = await self._answers.get_exact(cache_key, version=version)
             cached_answer = _cached_answer(cached, version, "exact")
@@ -616,6 +619,7 @@ class RagService:
                 max_chars=self._settings.rag_context_max_chars,
                 max_tokens=self._settings.gateway_context_token_budget,
                 history_max_tokens=self._settings.gateway_history_token_budget,
+                version=self._settings.prompt_version,
             )
             completion = await gateway.complete_with_meta(
                 messages,

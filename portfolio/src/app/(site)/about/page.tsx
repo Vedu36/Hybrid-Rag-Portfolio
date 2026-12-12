@@ -145,7 +145,7 @@ export default async function AboutPage() {
                 systems around them. Independently, I build public projects to
                 pressure-test ideas: schema-aware SQL generation, grounded
                 document QA, tool-using research agents, drift-triggered MLOps,
-                and the MCP tool boundary in OpenMCP.
+                and the MCP tool boundary in a discontinued platform experiment.
               </p>
             </Reveal>
             <Reveal delay={0.24}>

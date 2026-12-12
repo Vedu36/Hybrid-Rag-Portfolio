@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { checkRateLimit, getClientKey } from "@/lib/rate-limit";
+import { checkRateLimitAsync, getClientKey } from "@/lib/rate-limit";
 import {
   aiBackendUnavailableMessage,
   backendChatResponse,
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const limit = checkRateLimit(getClientKey(request, "chat"), 20, 60_000);
+  const limit = await checkRateLimitAsync(getClientKey(request, "chat"), 20, 60_000);
   if (!limit.allowed) {
     return Response.json(
       {
@@ -137,6 +137,11 @@ export async function POST(request: Request) {
 
   return new Response(upstream.body, {
     status: 200,
-    headers: sseHeaders,
+    headers: {
+      ...sseHeaders,
+      ...(upstream.headers.get("X-Trace-Id")
+        ? { "X-Trace-Id": upstream.headers.get("X-Trace-Id") as string }
+        : {}),
+    },
   });
 }

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getOpsHistory } from "@/lib/api/server";
+import { getFeedbackSummary, getOpsHistory } from "@/lib/api/server";
 import { LiveOpsPanel } from "@/components/admin/live-ops-panel";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +10,10 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminOpsPage() {
-  const history = await getOpsHistory();
+  const [history, feedback] = await Promise.all([
+    getOpsHistory(),
+    getFeedbackSummary(),
+  ]);
 
   return (
     <div className="space-y-8">
@@ -29,7 +32,7 @@ export default async function AdminOpsPage() {
         </p>
       </header>
 
-      <LiveOpsPanel initial={history} />
+      <LiveOpsPanel initial={history} feedback={feedback} />
     </div>
   );
 }

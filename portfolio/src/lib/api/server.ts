@@ -14,6 +14,8 @@ import type {
   BackendStatus,
   ChatMessagePayload,
   ContentSummary,
+  FeedbackPayload,
+  FeedbackSummary,
   GatewayStatus,
   OpsHistory,
   OpsSummary,
@@ -361,6 +363,46 @@ export function backendOpsStream(signal: AbortSignal): Promise<Response> {
     cache: "no-store",
     signal,
   });
+}
+
+export async function getFeedbackSummary(): Promise<FeedbackSummary | null> {
+  try {
+    const response = await request(
+      "/v1/feedback/summary",
+      { method: "GET" },
+      2_500,
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as FeedbackSummary;
+  } catch {
+    return null;
+  }
+}
+
+export async function submitFeedback(
+  payload: FeedbackPayload,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const response = await request(
+      "/v1/feedback",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      5_000,
+    );
+    if (!response.ok) {
+      const detail = await readErrorDetail(response);
+      return {
+        ok: false,
+        error: `Feedback could not be saved${detail ? `: ${detail}` : "."}`,
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: aiBackendUnavailableMessage() };
+  }
 }
 
 export { aiBackendUnavailableMessage, readErrorDetail };
