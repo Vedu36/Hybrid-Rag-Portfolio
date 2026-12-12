@@ -125,3 +125,130 @@ async def test_content_catalog_and_project_lookup(content: ContentStore) -> None
 async def test_project_lookup_rejects_unsafe_slug(content: ContentStore) -> None:
     with pytest.raises(ToolError):
         await ProjectLookupTool(content).run({"slug": "../../etc/passwd"})
+
+
+class FlakyTool:
+    """Fails a fixed number of times, then succeeds (transient failure)."""
+
+    spec = ToolSpec(name="flaky", description="Fails then succeeds.")
+
+    def __init__(self, fail_times: int = 1) -> None:
+        self.fail_times = fail_times
+        self.calls = 0
+
+    async def run(self, args: object) -> str:
+        self.calls += 1
+        if self.calls <= self.fail_times:
+            raise RuntimeError("transient glitch")
+        return "ok"
+
+
+class RejectTool:
+    """Always raises a permanent ToolError (must not be retried)."""
+
+    spec = ToolSpec(name="reject", description="Rejects.")
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def run(self, args: object) -> str:
+        self.calls += 1
+        raise ToolError("policy violation")
+
+
+def _retry_executor(tools: dict[str, Tool], **kwargs: object) -> ToolExecutor:
+    defaults: dict[str, object] = {
+        "max_calls": 3,
+        "timeout_seconds": 1.0,
+        "max_chars": 100,
+        "max_retries": 2,
+        "retry_base_delay": 0.01,
+        "max_retry_delay": 1.0,
+    }
+    defaults.update(kwargs)
+    return ToolExecutor(tools, **defaults)
+
+
+async def test_transient_failure_is_retried_then_succeeds() -> None:
+    flaky = FlakyTool(fail_times=2)
+    executor = _retry_executor({"flaky": flaky}, max_retries=3)
+    results = await executor.execute([{"name": "flaky", "args": {}}])
+    assert results[0]["ok"] is True
+    assert results[0]["content"] == "ok"
+    # Initial attempt plus two retries.
+    assert flaky.calls == 3
+
+
+async def test_repeated_transient_failure_exhausts_retries() -> None:
+    flaky = FlakyTool(fail_times=10)
+    executor = _retry_executor({"flaky": flaky})
+    results = await executor.execute([{"name": "flaky", "args": {}}])
+    assert results[0]["ok"] is False
+    assert results[0]["error"] == "tool_failed"
+    # Initial attempt plus two retries, then bounded stop.
+    assert flaky.calls == 3
+
+
+async def test_permanent_tool_error_is_not_retried() -> None:
+    reject = RejectTool()
+    executor = _retry_executor({"reject": reject})
+    results = await executor.execute([{"name": "reject", "args": {}}])
+    assert results[0]["ok"] is False
+    assert results[0]["error"] == "policy violation"
+    # Permanent errors are never retried.
+    assert reject.calls == 1
+
+
+class CountingTool:
+    """Counts how many times run is invoked."""
+
+    spec = ToolSpec(name="count", description="Counts invocations.")
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def run(self, args: object) -> str:
+        self.calls += 1
+        return str(self.calls)
+
+
+async def test_repeated_identical_call_is_not_re_executed() -> None:
+    counter = CountingTool()
+    executor = _retry_executor({"count": counter})
+    calls: list[ToolCallRecord] = [
+        {"name": "count", "args": {"q": "a"}},
+        {"name": "count", "args": {"q": "a"}},
+        {"name": "count", "args": {"q": "a"}},
+    ]
+    results = await executor.execute(calls)
+    assert len(results) == 3
+    # Only the first call actually ran the tool; duplicates reuse the result.
+    assert counter.calls == 1
+    assert all(result["ok"] is True and result["content"] == "1" for result in results)
+
+
+async def test_different_args_are_each_executed() -> None:
+    counter = CountingTool()
+    executor = _retry_executor({"count": counter})
+    calls: list[ToolCallRecord] = [
+        {"name": "count", "args": {"q": "a"}},
+        {"name": "count", "args": {"q": "b"}},
+    ]
+    results = await executor.execute(calls)
+    assert counter.calls == 2
+    assert results[0]["content"] == "1"
+    assert results[1]["content"] == "2"
+
+
+async def test_repeated_call_under_limit_still_dedups() -> None:
+    counter = CountingTool()
+    executor = ToolExecutor(
+        {"count": counter}, max_calls=5, max_retries=0, max_chars=100
+    )
+    calls: list[ToolCallRecord] = [
+        {"name": "count", "args": {}},
+        {"name": "count", "args": {}},
+    ]
+    results = await executor.execute(calls)
+    assert counter.calls == 1
+    assert len(results) == 2

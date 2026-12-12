@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import math
+import uuid
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 from psycopg import Connection
@@ -478,4 +480,276 @@ class PostgresMemoryStore(MemoryStore):
             raise MemoryRepositoryError("Could not record the agent audit entry.") from exc
 
 
-__all__ = ["MemoryRepositoryError", "PostgresMemoryStore", "vector_literal"]
+__all__ = [
+    "InMemoryMemoryStore",
+    "MemoryRepositoryError",
+    "PostgresMemoryStore",
+    "vector_literal",
+]
+
+
+def _cosine(left: Sequence[float], right: Sequence[float]) -> float:
+    if len(left) != len(right) or not left:
+        return 0.0
+    dot = 0.0
+    left_norm = 0.0
+    right_norm = 0.0
+    for l_value, r_value in zip(left, right, strict=False):
+        dot += l_value * r_value
+        left_norm += l_value * l_value
+        right_norm += r_value * r_value
+    if left_norm <= 0.0 or right_norm <= 0.0:
+        return 0.0
+    return dot / (math.sqrt(left_norm) * math.sqrt(right_norm))
+
+
+class InMemoryMemoryStore(MemoryStore):
+    """In-memory :class:`MemoryStore` for local development without Postgres.
+
+    Keeps items, vectors, sessions, and an audit trail in process memory.
+    Semantic search is computed with cosine similarity over stored vectors, so
+    no database or pgvector is required. Data is lost when the process stops,
+    which is acceptable for local development and tests. This is a fallback
+    only; production should use :class:`PostgresMemoryStore`.
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[str, MemoryItem] = {}
+        self._vectors: dict[str, list[float]] = {}
+        self._sessions: dict[str, str] = {}
+        self._audits: list[dict[str, object]] = []
+        self._insertion_counter = 0
+        self._insertion_order: dict[str, int] = {}
+
+    async def ensure_session(self, session_id: str, *, kind: str) -> None:
+        self._sessions[session_id] = kind
+
+    async def find_by_key(self, session_id: str, dedup_key: str) -> MemoryItem | None:
+        matches = [
+            item
+            for item in self._items.values()
+            if item.session_id == session_id
+            and item.dedup_key == dedup_key
+            and item.status == "active"
+        ]
+        if not matches:
+            return None
+        matches.sort(key=lambda item: item.updated_at, reverse=True)
+        return matches[0]
+
+    async def insert(
+        self,
+        *,
+        session_id: str,
+        tier: Tier,
+        kind: str,
+        content: str,
+        dedup_key: str,
+        confidence: float,
+        visibility: str,
+        supersedes_id: str | None,
+        embedding: Sequence[float],
+        provenance: dict[str, object],
+    ) -> MemoryItem:
+        now = datetime.now(tz=UTC).isoformat()
+        item_id = str(uuid.uuid4())
+        item = MemoryItem(
+            id=item_id,
+            session_id=session_id,
+            tier=tier,
+            kind=kind,
+            content=content,
+            dedup_key=dedup_key,
+            confidence=confidence,
+            visibility=visibility,
+            status="active",
+            supersedes_id=supersedes_id,
+            created_at=now,
+            updated_at=now,
+        )
+        self._items[item_id] = item
+        self._vectors[item_id] = [float(value) for value in embedding]
+        self._insertion_counter += 1
+        self._insertion_order[item_id] = self._insertion_counter
+        return item
+
+    async def replace(
+        self,
+        *,
+        session_id: str,
+        previous_id: str,
+        tier: Tier,
+        kind: str,
+        content: str,
+        dedup_key: str,
+        confidence: float,
+        visibility: str,
+        embedding: Sequence[float],
+        provenance: dict[str, object],
+    ) -> MemoryItem:
+        previous = await self.get(session_id, previous_id)
+        if previous is None or previous.status != "active":
+            raise MemoryRepositoryError("The superseded memory item is not active.")
+        now = datetime.now(tz=UTC).isoformat()
+        archived = MemoryItem(
+            id=previous.id,
+            session_id=previous.session_id,
+            tier=previous.tier,
+            kind=previous.kind,
+            content=previous.content,
+            dedup_key=previous.dedup_key,
+            confidence=previous.confidence,
+            visibility=previous.visibility,
+            status="archived",
+            supersedes_id=previous.supersedes_id,
+            created_at=previous.created_at,
+            updated_at=now,
+        )
+        self._items[previous.id] = archived
+        return await self.insert(
+            session_id=session_id,
+            tier=tier,
+            kind=kind,
+            content=content,
+            dedup_key=dedup_key,
+            confidence=confidence,
+            visibility=visibility,
+            supersedes_id=previous.id,
+            embedding=embedding,
+            provenance=provenance,
+        )
+
+    async def search(
+        self,
+        *,
+        session_id: str,
+        embedding: Sequence[float],
+        tier: Tier | None,
+        limit: int,
+        min_score: float,
+        visibility: str,
+    ) -> list[MemoryItem]:
+        query = [float(value) for value in embedding]
+        scored: list[tuple[float, MemoryItem]] = []
+        for item in self._items.values():
+            if item.session_id != session_id or item.status != "active":
+                continue
+            if item.visibility != visibility:
+                continue
+            if tier is not None and item.tier != tier:
+                continue
+            vector = self._vectors.get(item.id)
+            if vector is None:
+                continue
+            score = _cosine(query, vector)
+            if score < min_score:
+                continue
+            scored.append((score, item))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [item for _, item in scored[:limit]]
+
+    async def list_items(
+        self,
+        *,
+        session_id: str,
+        tier: Tier | None,
+        status: str,
+        limit: int,
+    ) -> list[MemoryItem]:
+        if status not in {"active", "archived", "deleted"}:
+            raise MemoryStorageError("Unsupported memory status.")
+        matches = [
+            item
+            for item in self._items.values()
+            if item.session_id == session_id
+            and item.status == status
+            and (tier is None or item.tier == tier)
+        ]
+        matches.sort(
+            key=lambda item: (
+                item.updated_at,
+                self._insertion_order.get(item.id, 0),
+            ),
+            reverse=True,
+        )
+        return matches[:limit]
+
+    async def get(self, session_id: str, item_id: str) -> MemoryItem | None:
+        item = self._items.get(item_id)
+        if item is None or item.session_id != session_id:
+            return None
+        return item
+
+    async def update(
+        self,
+        *,
+        session_id: str,
+        item_id: str,
+        content: str,
+        confidence: float,
+        embedding: Sequence[float],
+    ) -> MemoryItem | None:
+        item = await self.get(session_id, item_id)
+        if item is None or item.status != "active":
+            return None
+        now = datetime.now(tz=UTC).isoformat()
+        updated = MemoryItem(
+            id=item.id,
+            session_id=session_id,
+            tier=item.tier,
+            kind=item.kind,
+            content=content,
+            dedup_key=item.dedup_key,
+            confidence=confidence,
+            visibility=item.visibility,
+            status="active",
+            supersedes_id=item.supersedes_id,
+            created_at=item.created_at,
+            updated_at=now,
+        )
+        self._items[item_id] = updated
+        self._vectors[item_id] = [float(value) for value in embedding]
+        return updated
+
+    async def delete(self, session_id: str, item_id: str) -> bool:
+        item = await self.get(session_id, item_id)
+        if item is None or item.status == "deleted":
+            return False
+        now = datetime.now(tz=UTC).isoformat()
+        self._items[item_id] = MemoryItem(
+            id=item.id,
+            session_id=item.session_id,
+            tier=item.tier,
+            kind=item.kind,
+            content=item.content,
+            dedup_key=item.dedup_key,
+            confidence=item.confidence,
+            visibility=item.visibility,
+            status="deleted",
+            supersedes_id=item.supersedes_id,
+            created_at=item.created_at,
+            updated_at=now,
+        )
+        return True
+
+    async def audit(
+        self,
+        *,
+        session_id: str,
+        action: str,
+        decision: str,
+        target: str | None,
+        outcome: str,
+        detail: dict[str, object],
+    ) -> None:
+        self._audits.append(
+            {
+                "session_id": session_id,
+                "action": action,
+                "decision": decision,
+                "target": target,
+                "outcome": outcome,
+                "detail": detail,
+            }
+        )
+

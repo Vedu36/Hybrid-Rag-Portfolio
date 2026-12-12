@@ -20,9 +20,9 @@ from portfolio_ai.agent.checkpoints import (
 from portfolio_ai.agent.classifier import IntentClassifier
 from portfolio_ai.agent.context import ContextWindowManager
 from portfolio_ai.agent.graph import build_agent_graph
-from portfolio_ai.agent.memory import MemoryManager
+from portfolio_ai.agent.memory import MemoryManager, MemoryStore
 from portfolio_ai.agent.nodes import AgentRuntime
-from portfolio_ai.agent.repository import PostgresMemoryStore
+from portfolio_ai.agent.repository import InMemoryMemoryStore, PostgresMemoryStore
 from portfolio_ai.agent.router import RouteResolver
 from portfolio_ai.agent.session import SessionSigner
 from portfolio_ai.agent.tools import ToolExecutor, build_default_tools
@@ -51,6 +51,7 @@ from portfolio_ai.memory import ConversationStore
 from portfolio_ai.observability import LangfuseExporter, TraceMiddleware, TraceStore
 from portfolio_ai.orchestrator import AssistantOrchestrator
 from portfolio_ai.prompt import resolve_prompt_rules
+from portfolio_ai.rag.embeddings import EmbeddingProvider, build_embedding_provider
 from portfolio_ai.rag.prompt import resolve_rag_rules
 from portfolio_ai.rag.service import RagService, RagServiceError
 from portfolio_ai.retrieval import RetrievedChunk
@@ -164,10 +165,25 @@ def create_app(
                 resolved.agent_session_secret,
                 ttl_seconds=resolved.agent_session_ttl_seconds,
             )
+            memory_store: MemoryStore | None = None
+            embeddings: EmbeddingProvider | None = None
             if resolved.agent_memory_configured and rag is not None:
+                memory_store = PostgresMemoryStore(rag.repository.pool)
+                embeddings = rag.embeddings
+            elif resolved.agent_memory_enabled:
+                # Local development fallback: durable memory without Postgres.
+                # Data is lost on restart; production should use Postgres.
+                memory_store = InMemoryMemoryStore()
+                embeddings = build_embedding_provider(
+                    provider=resolved.embedding_provider,
+                    model=resolved.embedding_model,
+                    dimensions=resolved.embedding_dimensions,
+                    cache_dir=resolved.embedding_cache_dir,
+                )
+            if memory_store is not None and embeddings is not None:
                 agent_memory = MemoryManager(
-                    PostgresMemoryStore(rag.repository.pool),
-                    rag.embeddings,
+                    memory_store,
+                    embeddings,
                     top_k=resolved.agent_memory_top_k,
                     min_score=resolved.agent_memory_min_score,
                 )

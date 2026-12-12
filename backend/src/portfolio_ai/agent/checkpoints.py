@@ -79,7 +79,7 @@ async def _open_postgres(dsn: str | None) -> AsyncIterator[BaseCheckpointSaver[s
             "AGENT_CHECKPOINT_BACKEND=postgres requires SUPABASE_DB_URL (or a DSN)."
         )
     try:
-        from langgraph.checkpoint.postgres.aio import (  # type: ignore[import-not-found]
+        from langgraph.checkpoint.postgres.aio import (
             AsyncPostgresSaver,
         )
     except ImportError as exc:

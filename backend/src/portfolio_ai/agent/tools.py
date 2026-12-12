@@ -146,7 +146,13 @@ class RagSearchTool:
 
 
 class ToolExecutor:
-    """Execute validated tool calls within policy limits."""
+    """Execute validated tool calls within policy limits.
+
+    Transient failures (timeouts, provider outages, unexpected exceptions) are
+    retried with bounded exponential backoff so a momentary glitch does not fail
+    an entire turn. Permanent policy/validation failures (unknown tool,
+    non-read-only tool, invalid arguments, ToolError) are never retried.
+    """
 
     def __init__(
         self,
@@ -155,11 +161,17 @@ class ToolExecutor:
         max_calls: int = 4,
         timeout_seconds: float = 20.0,
         max_chars: int = 4_000,
+        max_retries: int = 2,
+        retry_base_delay: float = 0.5,
+        max_retry_delay: float = 8.0,
     ) -> None:
         self._tools = dict(tools)
         self._max_calls = max(1, max_calls)
         self._timeout = timeout_seconds
         self._max_chars = max(200, max_chars)
+        self._max_retries = max(0, max_retries)
+        self._retry_base_delay = max(0.0, retry_base_delay)
+        self._max_retry_delay = max(self._retry_base_delay, max_retry_delay)
 
     @property
     def names(self) -> list[str]:
@@ -168,7 +180,7 @@ class ToolExecutor:
     async def execute(self, calls: Sequence[ToolCallRecord]) -> list[ToolResultRecord]:
         if len(calls) > self._max_calls:
             accepted = calls[: self._max_calls]
-            results = [await self._execute_one(call) for call in accepted]
+            results = await self._execute_with_dedup(accepted)
             results.append(
                 {
                     "name": "executor",
@@ -179,37 +191,89 @@ class ToolExecutor:
                 }
             )
             return results
-        return [await self._execute_one(call) for call in calls]
+        return await self._execute_with_dedup(calls)
+
+    async def _execute_with_dedup(
+        self, calls: Sequence[ToolCallRecord]
+    ) -> list[ToolResultRecord]:
+        """Execute calls, skipping repeated identical calls within the same turn.
+
+        A repeated call to the same tool with identical arguments returns the
+        cached result instead of re-running the tool, which prevents redundant
+        provider or retrieval work within a single turn.
+        """
+        results: list[ToolResultRecord] = []
+        seen: set[tuple[str, str]] = set()
+        cache: dict[tuple[str, str], ToolResultRecord] = {}
+        for call in calls:
+            key = self._call_key(call)
+            if key in cache:
+                results.append(cache[key])
+                continue
+            result = await self._execute_one(call)
+            seen.add(key)
+            cache[key] = result
+            results.append(result)
+        return results
+
+    @staticmethod
+    def _call_key(call: ToolCallRecord) -> tuple[str, str]:
+        name = str(call.get("name", ""))
+        args = call.get("args")
+        canonical = (
+            json.dumps(args, sort_keys=True) if isinstance(args, dict) else json.dumps(args)
+        )
+        return (name, canonical)
 
     async def _execute_one(self, call: ToolCallRecord) -> ToolResultRecord:
         name = str(call.get("name", ""))
         args = call.get("args")
-        started = time.perf_counter()
+        if not isinstance(args, dict):
+            return self._failure(name, 0.0, "invalid_arguments")
         tool = self._tools.get(name)
         if tool is None:
-            return self._failure(name, started, "unknown_tool")
+            return self._failure(name, 0.0, "unknown_tool")
         if not tool.spec.read_only:
-            return self._failure(name, started, "tool_not_read_only")
-        if not isinstance(args, dict):
-            return self._failure(name, started, "invalid_arguments")
-        try:
-            content = await asyncio.wait_for(tool.run(args), timeout=self._timeout)
-        except TimeoutError:
-            return self._failure(name, started, "tool_timeout")
-        except ToolError as exc:
-            return self._failure(name, started, str(exc))
-        except RagServiceError:
-            return self._failure(name, started, "tool_unavailable")
-        except Exception:
-            return self._failure(name, started, "tool_failed")
-        latency = round((time.perf_counter() - started) * 1000)
-        return {
-            "name": name,
-            "ok": True,
-            "content": content[: self._max_chars],
-            "latency_ms": latency,
-            "error": None,
-        }
+            return self._failure(name, 0.0, "tool_not_read_only")
+
+        max_attempts = 1 + self._max_retries
+        last_error: str | None = None
+        last_latency = 0
+
+        for attempt in range(max_attempts):
+            started = time.perf_counter()
+            try:
+                content = await asyncio.wait_for(tool.run(args), timeout=self._timeout)
+                latency = round((time.perf_counter() - started) * 1000)
+                return {
+                    "name": name,
+                    "ok": True,
+                    "content": content[: self._max_chars],
+                    "latency_ms": latency,
+                    "error": None,
+                }
+            except TimeoutError:
+                last_error = "tool_timeout"
+                last_latency = round((time.perf_counter() - started) * 1000)
+            except RagServiceError:
+                last_error = "tool_unavailable"
+                last_latency = round((time.perf_counter() - started) * 1000)
+            except ToolError as exc:
+                # Permanent policy/validation failure; never retry.
+                return self._failure(name, started, str(exc))
+            except Exception:
+                last_error = "tool_failed"
+                last_latency = round((time.perf_counter() - started) * 1000)
+
+            # Last attempt: stop retrying and report the failure.
+            if attempt + 1 >= max_attempts:
+                break
+
+            # Exponential backoff with a cap, so retries stay bounded.
+            delay = self._retry_base_delay * (2**attempt)
+            await asyncio.sleep(min(delay, self._max_retry_delay))
+
+        return self._failure(name, last_latency, last_error or "tool_failed")
 
     def _failure(self, name: str, started: float, error: str) -> ToolResultRecord:
         return {

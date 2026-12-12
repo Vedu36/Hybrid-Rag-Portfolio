@@ -189,11 +189,13 @@ class MemoryManager:
         *,
         top_k: int = 6,
         min_score: float = 0.2,
+        max_episodic: int = 100,
     ) -> None:
         self._store = store
         self._embeddings = embeddings
         self._top_k = max(1, top_k)
         self._min_score = min_score
+        self._max_episodic = max(1, max_episodic)
 
     async def remember(
         self,
@@ -259,6 +261,8 @@ class MemoryManager:
             await self._audit(principal, "memory_write", "conflict", item.id, "superseded")
             return item
 
+        if tier == "episodic":
+            await self._enforce_episodic_cap(principal)
         item = await self._store.insert(
             session_id=principal.session_id,
             tier=tier,
@@ -273,6 +277,31 @@ class MemoryManager:
         )
         await self._audit(principal, "memory_write", "accepted", item.id, "created")
         return item
+
+    async def _enforce_episodic_cap(self, principal: SessionPrincipal) -> None:
+        """Bound episodic memory growth by removing the oldest active item.
+
+        When a new episodic item would exceed the per-session cap, delete the
+        least-recently-updated active episodic item so storage stays bounded.
+        """
+        active = await self._store.list_items(
+            session_id=principal.session_id,
+            tier="episodic",
+            status="active",
+            limit=self._max_episodic,
+        )
+        if len(active) < self._max_episodic:
+            return
+        # list_items is newest-first; the last element is the oldest.
+        oldest = active[-1]
+        await self._store.delete(principal.session_id, oldest.id)
+        await self._audit(
+            principal,
+            "memory_write",
+            "cap",
+            oldest.id,
+            "evicted_oldest_episodic",
+        )
 
     async def recall(
         self,
