@@ -29,6 +29,7 @@ from portfolio_ai.agent.tools import ToolExecutor, build_default_tools
 from portfolio_ai.api import agent as agent_api
 from portfolio_ai.api import chat as chat_api
 from portfolio_ai.api import gateway as gateway_api
+from portfolio_ai.api import live as live_api
 from portfolio_ai.api import ops as ops_api
 from portfolio_ai.api import rag as rag_api
 from portfolio_ai.api import webhooks as webhooks_api
@@ -41,6 +42,7 @@ from portfolio_ai.gateway.routing import ModelRouter
 from portfolio_ai.gateway.usage import PriceRates, UsageLedger
 from portfolio_ai.llm import LlmGateway
 from portfolio_ai.memory import ConversationStore
+from portfolio_ai.observability import LangfuseExporter, TraceMiddleware, TraceStore
 from portfolio_ai.orchestrator import AssistantOrchestrator
 from portfolio_ai.rag.service import RagService, RagServiceError
 from portfolio_ai.retrieval import RetrievedChunk
@@ -54,6 +56,28 @@ def create_app(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     resolved = settings or Settings()
+    ops_store = (
+        TraceStore(
+            capacity=resolved.ops_trace_capacity,
+            max_events_per_trace=resolved.ops_trace_max_events,
+            subscriber_queue_size=resolved.ops_sse_queue_size,
+        )
+        if resolved.ops_enabled
+        else None
+    )
+    langfuse_exporter: LangfuseExporter | None = None
+    langfuse_host = resolved.langfuse_host
+    langfuse_public_key = resolved.langfuse_public_key
+    langfuse_secret_key = resolved.langfuse_secret_key
+    if ops_store is not None and langfuse_host and langfuse_public_key and langfuse_secret_key:
+        langfuse_exporter = LangfuseExporter(
+            host=langfuse_host,
+            public_key=langfuse_public_key,
+            secret_key=langfuse_secret_key,
+            transport=transport,
+            batch_size=resolved.langfuse_batch_size,
+            flush_seconds=resolved.langfuse_flush_seconds,
+        )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -178,6 +202,8 @@ def create_app(
         app.state.agent_signer = agent_signer
         app.state.agent_memory = agent_memory
         app.state.webhook_secret = resolved.github_webhook_secret
+        app.state.ops = ops_store
+        app.state.langfuse_exporter = langfuse_exporter
 
         reconcile_task: asyncio.Task[None] | None = None
         if rag is not None and resolved.rag_reconcile_interval_seconds > 0:
@@ -185,9 +211,16 @@ def create_app(
                 _reconcile_loop(rag, resolved.rag_reconcile_interval_seconds)
             )
 
+        langfuse_task: asyncio.Task[None] | None = None
+        langfuse_stop = asyncio.Event()
+        if ops_store is not None and langfuse_exporter is not None:
+            langfuse_task = asyncio.create_task(
+                langfuse_exporter.run(ops_store.subscribe(), stop=langfuse_stop)
+            )
+
         logger.info(
             "portfolio-ai ready: provider=%s model=%s content=%s projects=%d chunks=%d "
-            "rag=%s cache=%s reconcile=%s",
+            "rag=%s cache=%s reconcile=%s ops=%s langfuse=%s",
             resolved.ai_provider,
             resolved.model,
             content.source,
@@ -196,10 +229,20 @@ def create_app(
             "configured" if rag else "lexical-fallback",
             cache_registry.backend.name,
             "on" if reconcile_task else "off",
+            "on" if ops_store else "off",
+            "on" if langfuse_task else "off",
         )
         try:
             yield
         finally:
+            if langfuse_task is not None:
+                langfuse_stop.set()
+                try:
+                    await asyncio.wait_for(langfuse_task, timeout=10)
+                except TimeoutError:
+                    langfuse_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await langfuse_task
             if reconcile_task is not None:
                 reconcile_task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -224,12 +267,16 @@ def create_app(
         allow_headers=["Content-Type", "X-Service-Token"],
         max_age=600,
     )
+    if ops_store is not None:
+        app.add_middleware(TraceMiddleware, store=ops_store)
 
     app.include_router(chat_api.router, prefix="/v1", tags=["chat"])
     app.include_router(agent_api.router, prefix="/v1", tags=["agent"])
     app.include_router(agent_api.admin_router, prefix="/v1", tags=["agent-admin"])
     app.include_router(ops_api.public_router, prefix="/v1", tags=["status"])
     app.include_router(ops_api.protected_router, prefix="/v1", tags=["operations"])
+    if ops_store is not None:
+        app.include_router(live_api.router, prefix="/v1", tags=["operations-live"])
     app.include_router(rag_api.router, prefix="/v1", tags=["rag"])
     app.include_router(gateway_api.protected_router, prefix="/v1", tags=["gateway"])
     app.include_router(webhooks_api.router, prefix="/v1", tags=["webhooks"])

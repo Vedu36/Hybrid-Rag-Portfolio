@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from portfolio_ai.api.deps import get_orchestrator, require_service_token
 from portfolio_ai.api.sse import encode_sse
 from portfolio_ai.llm import ProviderError
+from portfolio_ai.observability.sse_events import observe_stream_event
 from portfolio_ai.orchestrator import AssistantOrchestrator
 from portfolio_ai.schemas import ChatRequest
 
@@ -31,6 +32,7 @@ async def chat(
             async for event in orchestrator.stream(payload):
                 if await request.is_disconnected():
                     break
+                observe_stream_event(event)
                 yield encode_sse(event)
         except ProviderError as exc:
             yield encode_sse({"type": "error", "message": str(exc)})

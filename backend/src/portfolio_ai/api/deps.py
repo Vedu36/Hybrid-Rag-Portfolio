@@ -21,6 +21,7 @@ from portfolio_ai.config import Settings
 from portfolio_ai.content import ContentStore
 from portfolio_ai.llm import LlmGateway
 from portfolio_ai.memory import ConversationStore
+from portfolio_ai.observability import TraceStore
 from portfolio_ai.orchestrator import AssistantOrchestrator
 from portfolio_ai.rag.service import RagService
 from portfolio_ai.retrieval import RetrievedChunk
@@ -28,6 +29,16 @@ from portfolio_ai.retrieval import RetrievedChunk
 
 def get_settings(request: Request) -> Settings:
     return cast(Settings, request.app.state.settings)
+
+
+def get_ops_store(request: Request) -> TraceStore:
+    store = getattr(request.app.state, "ops", None)
+    if not isinstance(store, TraceStore):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Operations tracing is disabled.",
+        )
+    return store
 
 
 def get_content(request: Request) -> ContentStore:

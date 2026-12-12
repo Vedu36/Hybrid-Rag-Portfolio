@@ -149,6 +149,20 @@ class Settings(BaseSettings):
     service_token: str | None = None
     cors_origins: str = "http://localhost:3000"
 
+    # --- Operations console, tracing, and optional Langfuse export ----------
+    # Traces are bounded and in process. Langfuse is optional and never on the
+    # request path; local development works with no Langfuse deployment.
+    ops_enabled: bool = True
+    ops_trace_capacity: int = Field(default=200, ge=10, le=5000)
+    ops_trace_max_events: int = Field(default=200, ge=10, le=1000)
+    ops_sse_queue_size: int = Field(default=256, ge=16, le=10_000)
+    ops_stream_heartbeat_seconds: float = Field(default=15.0, ge=1, le=60)
+    langfuse_host: str | None = None
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: str | None = None
+    langfuse_flush_seconds: float = Field(default=2.0, ge=0.5, le=30)
+    langfuse_batch_size: int = Field(default=20, ge=1, le=100)
+
     content_file: Path = DEFAULT_CONTENT_FILE
     content_source_url: str | None = None
 
@@ -189,6 +203,9 @@ class Settings(BaseSettings):
         "github_webhook_secret",
         "agent_session_secret",
         "agent_checkpoint_dsn",
+        "langfuse_host",
+        "langfuse_public_key",
+        "langfuse_secret_key",
         mode="before",
     )
     @classmethod
@@ -251,6 +268,11 @@ class Settings(BaseSettings):
     @property
     def groq_configured(self) -> bool:
         return bool(self.groq_api_key)
+
+    @property
+    def langfuse_configured(self) -> bool:
+        """Langfuse export requires an explicit host and both keys."""
+        return bool(self.langfuse_host and self.langfuse_public_key and self.langfuse_secret_key)
 
     @property
     def groq_chat_url(self) -> str:

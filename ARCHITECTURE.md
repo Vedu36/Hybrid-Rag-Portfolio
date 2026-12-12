@@ -1,8 +1,10 @@
 # Architecture
 
-> **Status: initial design.** Only the repository foundation is implemented.
-> MCP servers, agent orchestration, observability, and evaluation components are
-> planned. See the status column in each section.
+> **Status: OpenMCP platform design.** The platform itself is at Phase 0; only
+> the repository foundation is implemented. A separate portfolio demo under
+> `backend/` and `portfolio/` implements hybrid RAG, an LLM gateway, and a
+> LangGraph agent. See section 13 and `docs/adr/` for that track. Platform
+> components remain planned unless a row says otherwise.
 
 ## 1. Goals
 
@@ -75,6 +77,10 @@ runtime to evolve independently.
 | Evaluation harness | Run versioned task suites and safety cases against the agent | Planned |
 | Benchmark runner | Execute reproducible performance workloads and store raw results | Planned |
 | LLM gateway (portfolio) | Complexity routing, versioned Upstash cache, retries, breakers, token budgets | **Implemented** |
+| Hybrid RAG (portfolio) | Dense + BM25 retrieval, RRF fusion, citation verification, evals | **Implemented** |
+| Agent runtime (portfolio) | LangGraph classify → tools → answer with signed sessions, checkpoints, memory, HITL | **Implemented** |
+| Operations console (portfolio) | Live traces, cache/usage/error views, evaluation and feedback surfaces | **In progress (Phase 5)** |
+| Operations tracing (portfolio) | Bounded per-request traces, redaction, SSE live feed, optional Langfuse export | **Implemented** |
 | Packaging skeleton | Python package, tooling, and documentation foundation | **Implemented** |
 
 ## 6. MCP tool contract requirements
@@ -132,8 +138,15 @@ schema-valid, and explicitly permitted.
 │   ├── commands/
 │   ├── skills/
 │   └── opencode.json
+├── backend/            # FastAPI portfolio AI demo (implemented separately)
+│   ├── evals/
+│   ├── migrations/
+│   ├── src/portfolio_ai/
+│   └── tests/
 ├── benchmarks/
 ├── docs/
+│   └── adr/            # Portfolio demo decision records 0001-0004
+├── portfolio/          # Next.js portfolio demo
 ├── src/openmcp/
 │   ├── __init__.py
 │   └── py.typed
@@ -154,7 +167,8 @@ schema-valid, and explicitly permitted.
 ```
 
 Only the package marker, smoke test, documentation, and OpenCode configuration
-are implemented.
+are implemented for the OpenMCP platform itself. The portfolio demo is a
+separate implementation described in section 13.
 
 ## 9. Planned package layout
 
@@ -179,7 +193,7 @@ when their first concrete use case exists.
 | MCP as the integration boundary | Custom plugin API | Standard discovery and client interoperability | Protocol overhead and schema discipline |
 | Python with uv | pip, Poetry, Conda | Fast, reproducible environments and lockfiles | Requires uv installation |
 | Single package initially | Multi-package workspace | Avoid premature packaging complexity | May split when tool servers need independent releases |
-| LangGraph deferred | Adopt immediately | No agent behavior exists yet | Orchestration remains unimplemented until Phase 6 |
+| LangGraph deferred for the platform | Adopt immediately in the platform | The platform has no agent behavior or tool plane yet | The portfolio demo implements an agent on its own track; platform orchestration stays at Phase 6 |
 | Ollama as planned inference | Paid hosted models | Local, free, private development | Lower capability than frontier models; must be measured |
 | Deny-by-default policy | Allow-by-default with warnings | Security is a core product property | More configuration and approval friction |
 | Read-only tools first | Full write access at launch | Limits blast radius while contracts mature | Slower path to full developer workflows |
@@ -201,5 +215,34 @@ when their first concrete use case exists.
 ## 12. Decision records
 
 Non-trivial decisions should become short ADRs under `docs/adr/` with status,
-context, options, decision, and consequences. Until that directory exists, record
-decisions in this file. Do not present a trade-off as free.
+context, options, decision, and consequences. Portfolio demo decisions are
+recorded there; platform decisions are currently listed in section 11. Do not
+present a trade-off as free.
+
+## 13. Portfolio demo track
+
+`backend/` (FastAPI) and `portfolio/` (Next.js) are a separate, working demo.
+They do not implement the OpenMCP tool plane, policy engine, or MCP servers.
+
+| Area | Implementation | Status |
+| --- | --- | --- |
+| Site and server boundary | Next.js owns UI/SEO/GitHub/PDF/admin; FastAPI owns AI concerns; service token is server-side | Implemented |
+| Grounded assistant | Snapshot retrieval or hybrid RAG, prompt grounding, SSE streaming, citations | Implemented |
+| Hybrid RAG | FastEmbed dense retrieval + PostgreSQL BM25 + RRF, citation verification, evals | Implemented |
+| LLM gateway | Complexity routing, retries with jitter, circuit breakers, budgets, versioned cache | Implemented |
+| Agent | Deterministic routing, read-only tools, signed sessions, SQLite/Postgres checkpoints, Postgres memory, HITL approvals | Implemented |
+| Operations console | Live request traces, cache/usage/error views, evaluation and feedback | Trace API and live feed implemented; console in progress |
+
+The demo is still constrained by per-process state for some surfaces (chat
+memory, usage ledger, circuit breakers, in-process cache fallback) and by
+single-host SQLite checkpoints unless Postgres and Upstash are configured.
+Phase 5 adds observability, evaluation, security hardening, and deployment
+documentation; it does not claim production readiness.
+
+Decision records:
+
+- `docs/adr/0001-nextjs-fastapi-ai-split.md`
+- `docs/adr/0002-hybrid-rag-pipeline.md`
+- `docs/adr/0003-llm-gateway-cache.md`
+- `docs/adr/0004-agent-orchestration-memory.md`
+- `docs/adr/0005-realtime-operations-tracing.md`

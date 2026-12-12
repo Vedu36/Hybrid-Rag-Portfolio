@@ -29,6 +29,7 @@ from portfolio_ai.api import deps
 from portfolio_ai.api.sse import encode_sse
 from portfolio_ai.config import Settings
 from portfolio_ai.llm import ProviderError
+from portfolio_ai.observability.sse_events import observe_stream_event
 from portfolio_ai.schemas import (
     AgentChatRequest,
     AgentMemoryItem,
@@ -145,24 +146,24 @@ async def chat(
     input_state = _initial_state(principal, payload.conversation_id, question)
 
     async def events() -> AsyncIterator[bytes]:
-        yield encode_sse(
-            {
-                "type": "meta",
-                "threadId": config["configurable"]["thread_id"],
-                "conversationId": payload.conversation_id,
-            }
-        )
+        meta = {
+            "type": "meta",
+            "threadId": config["configurable"]["thread_id"],
+            "conversationId": payload.conversation_id,
+        }
+        observe_stream_event(meta)
+        yield encode_sse(meta)
         try:
             # A pending approval blocks a new turn on the same conversation.
             snapshot = await graph.aget_state(config)
             if getattr(snapshot, "next", None):
-                yield encode_sse(
-                    {
-                        "type": "interrupted",
-                        "next": list(snapshot.next),
-                        "approvalId": _pending_approval_id(snapshot),
-                    }
-                )
+                waiting = {
+                    "type": "interrupted",
+                    "next": list(snapshot.next),
+                    "approvalId": _pending_approval_id(snapshot),
+                }
+                observe_stream_event(waiting)
+                yield encode_sse(waiting)
                 return
             async for chunk in graph.astream(
                 input_state,
@@ -172,23 +173,29 @@ async def chat(
                 if await request.is_disconnected():
                     return
                 if isinstance(chunk, dict):
+                    observe_stream_event(chunk)
                     yield encode_sse(chunk)
             snapshot = await graph.aget_state(config)
             if snapshot.next:
-                yield encode_sse(
-                    {
-                        "type": "interrupted",
-                        "next": list(snapshot.next),
-                        "approvalId": _pending_approval_id(snapshot),
-                    }
-                )
+                waiting = {
+                    "type": "interrupted",
+                    "next": list(snapshot.next),
+                    "approvalId": _pending_approval_id(snapshot),
+                }
+                observe_stream_event(waiting)
+                yield encode_sse(waiting)
         except ProviderError as exc:
-            yield encode_sse({"type": "error", "message": str(exc)})
+            error = {"type": "error", "message": str(exc)}
+            observe_stream_event(error)
+            yield encode_sse(error)
         except Exception:
             logger.exception("Agent chat failed")
-            yield encode_sse(
-                {"type": "error", "message": "The agent failed to complete this turn."}
-            )
+            error = {
+                "type": "error",
+                "message": "The agent failed to complete this turn.",
+            }
+            observe_stream_event(error)
+            yield encode_sse(error)
         finally:
             yield encode_sse({"type": "done"})
 

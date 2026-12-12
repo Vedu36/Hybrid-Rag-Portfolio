@@ -40,6 +40,7 @@ from portfolio_ai.gateway.usage import (
     estimate_messages_tokens,
     estimate_tokens,
 )
+from portfolio_ai.observability import record_event
 from portfolio_ai.schemas import ProbeResult
 
 _RETRY_STATUSES = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
@@ -174,6 +175,7 @@ class LlmGateway:
             cached = await self._cache.get_json("completion", cache_key)
             hit = self._completion_from_cache(cached, route, task, assessment, prompt_tokens)
             if hit is not None:
+                self._record_result(hit)
                 return hit
 
             async with self._cache.single_flight(
@@ -190,6 +192,7 @@ class LlmGateway:
                     cached = await self._cache.get_json("completion", cache_key)
                 hit = self._completion_from_cache(cached, route, task, assessment, prompt_tokens)
                 if hit is not None:
+                    self._record_result(hit)
                     return hit
                 result = await self._generate(
                     normalized,
@@ -230,6 +233,7 @@ class LlmGateway:
         task: str = "answer",
         question: str | None = None,
     ) -> AsyncIterator[str]:
+        started = time.perf_counter()
         normalized = [
             {
                 "role": str(message.get("role", "user")),
@@ -252,6 +256,17 @@ class LlmGateway:
             cached = await self._cache.get_json("completion", cache_key)
             hit = self._completion_from_cache(cached, route, task, None, prompt_tokens)
             if hit is not None:
+                self._record_completion(
+                    model=hit.model,
+                    task=task,
+                    complexity=route.complexity,
+                    prompt_tokens=hit.prompt_tokens,
+                    completion_tokens=hit.completion_tokens,
+                    latency_ms=0,
+                    attempts=0,
+                    fallback_used=False,
+                    cache_tier="exact",
+                )
                 for piece in _pieces(hit.text):
                     yield piece
                 return
@@ -283,9 +298,16 @@ class LlmGateway:
                     collected.append(token)
                     yield token
             except ProviderError:
+                record_event(
+                    "error",
+                    "llm",
+                    "error",
+                    task=task,
+                    reason="stream_interrupted",
+                )
                 raise
+            text = "".join(collected)
             if self._usage is not None:
-                text = "".join(collected)
                 self._usage.record_call(
                     model=model,
                     task=task,
@@ -293,7 +315,25 @@ class LlmGateway:
                     completion_tokens=estimate_tokens(text),
                     fallback_used=index > 0,
                 )
+            self._record_completion(
+                model=model,
+                task=task,
+                complexity=route.complexity,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=estimate_tokens(text),
+                latency_ms=round((time.perf_counter() - started) * 1000),
+                attempts=0,
+                fallback_used=index > 0,
+                cache_tier="none",
+            )
             return
+        record_event(
+            "error",
+            "llm",
+            "error",
+            task=task,
+            reason="provider_unavailable",
+        )
         raise last_error or ProviderError("All model providers are temporarily unavailable.")
 
     async def probe(self) -> ProbeResult:
@@ -351,6 +391,46 @@ class LlmGateway:
             )
 
     # --- routing and policy ------------------------------------------------
+    def _record_result(self, result: CompletionResult) -> None:
+        self._record_completion(
+            model=result.model,
+            task=result.task,
+            complexity=result.complexity,
+            prompt_tokens=result.prompt_tokens,
+            completion_tokens=result.completion_tokens,
+            latency_ms=result.latency_ms,
+            attempts=result.attempts,
+            fallback_used=result.fallback_used,
+            cache_tier=result.cache_tier or "none",
+        )
+
+    def _record_completion(
+        self,
+        *,
+        model: str,
+        task: str,
+        complexity: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+        latency_ms: int,
+        attempts: int,
+        fallback_used: bool,
+        cache_tier: str,
+    ) -> None:
+        record_event(
+            "llm",
+            "complete",
+            model=model,
+            task=task,
+            complexity=complexity,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            latency_ms=latency_ms,
+            attempts=attempts,
+            fallback_used=fallback_used,
+            cache_tier=cache_tier,
+        )
+
     def _route(
         self,
         task: str,
@@ -501,7 +581,7 @@ class LlmGateway:
                     retries=attempts[0],
                     fallback_used=index > 0,
                 )
-            return CompletionResult(
+            result = CompletionResult(
                 text=text,
                 model=model,
                 task=task,
@@ -514,6 +594,15 @@ class LlmGateway:
                 fallback_used=index > 0,
                 route_reason=route.reason,
             )
+            self._record_result(result)
+            return result
+        record_event(
+            "error",
+            "llm",
+            "error",
+            task=task,
+            reason="provider_unavailable",
+        )
         raise last_error or ProviderError("All model providers are temporarily unavailable.")
 
     async def _call_model(

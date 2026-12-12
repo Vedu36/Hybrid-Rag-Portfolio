@@ -2,8 +2,9 @@
 
 FastAPI service that owns every AI concern for the portfolio: portfolio-content
 ingestion, retrieval, prompt construction, the LLM gateway, streaming, bounded
-conversation memory, caching, diagnostics, retrieval evaluation, and an optional
-LangGraph agent with per-visitor sessions and durable memory.
+conversation memory, caching, diagnostics, retrieval evaluation, an optional
+LangGraph agent with per-visitor sessions and durable memory, and a bounded
+real-time operations trace of each request.
 
 The Next.js app in `../portfolio` is the only intended client. It proxies chat
 over SSE and calls the status, diagnostics, ingestion, and evaluation endpoints
@@ -67,6 +68,10 @@ deployment; the service rejects protected routes without it once configured.
 | `GET`/`POST` | `/v1/agent/memory` | Signed session | List or write the caller's memory |
 | `PATCH`/`DELETE` | `/v1/agent/memory/{id}` | Signed session | Update or delete the caller's memory item |
 | `GET` | `/v1/agent/admin/sessions/{id}/memory` | Service token | Operator inspection of one session |
+| `GET` | `/v1/ops/summary` | Service token | Bounded trace totals, latency percentiles, recent errors |
+| `GET` | `/v1/ops/traces` | Service token | Recent request traces (newest first) |
+| `GET` | `/v1/ops/traces/{trace_id}` | Service token | One request trace with its sanitized event timeline |
+| `GET` | `/v1/ops/stream` | Service token | Live SSE trace feed with heartbeat |
 
 Chat events are Server-Sent Events with `data: {"type":"..."}` payloads:
 `meta`, `delta`, `citations`, `abstained`, `done`, or `error`.
@@ -162,6 +167,35 @@ fallback.
 
 Design, trade-offs, and test evidence: [`docs/adr/0004-agent-orchestration-memory.md`](../docs/adr/0004-agent-orchestration-memory.md).
 
+## Operations and tracing
+
+`OPS_ENABLED=true` (the default) makes every `/v1/*` request except health,
+status, and ops routes open a trace. The response carries `X-Trace-Id`.
+
+- **Timeline.** Retrieval mode and hit count, rerank mode, completion cache
+  tier, lexical retrieval cache hits/misses, model, task, complexity, prompt and
+  completion tokens, latency, attempts, fallback use, agent route, tool
+  name/status/latency, approval requests, citation counts, abstentions, and
+  errors.
+- **Redaction.** The trace store drops keys that look like secrets or content
+  (prompts, messages, answers, retrieved text, session ids) and refuses nested
+  objects. Text deltas are never recorded.
+- **History.** `OPS_TRACE_CAPACITY` bounds how many recent traces are kept
+  (`/v1/ops/traces`). Older traces are evicted; this is a debugging buffer, not
+  durable storage.
+- **Live feed.** `/v1/ops/stream` sends one `summary` event on connect, then
+  `trace-event` and `trace-end` events, with a comment heartbeat. The Next.js
+  admin console proxies it; the browser never holds the service token.
+- **Langfuse (optional).** Set `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, and
+  `LANGFUSE_SECRET_KEY` to export sanitized spans to the Langfuse ingestion API.
+  Export is asynchronous and best-effort; failed batches are dropped and counted
+  in `/v1/ops/summary`. Unset keys leave local development fully functional.
+- **Scope.** Traces and subscriptions are per process. Multiple replicas each
+  have their own bounded history; use Langfuse or a shared event service when a
+  single global timeline is required.
+
+Design and trade-offs: [`docs/adr/0005-realtime-operations-tracing.md`](../docs/adr/0005-realtime-operations-tracing.md).
+
 ## Verify
 
 ```bash
@@ -199,5 +233,7 @@ RAG_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/portfolio u
   process.
 - Semantic cache hits are conservative (`CACHE_SEMANTIC_THRESHOLD`, default
   0.93) and are re-verified against their stored citations before use.
+- Operations traces and live subscriptions are per process and bounded. They are
+  not durable and do not include prompts, answers, or retrieved text.
 - `POST /v1/content/ingest` can only reload the configured file or the configured
   `CONTENT_SOURCE_URL`; it cannot fetch arbitrary URLs.

@@ -10,6 +10,7 @@ from portfolio_ai.config import Settings
 from portfolio_ai.content import ContentStore
 from portfolio_ai.llm import LlmGateway, ProviderError
 from portfolio_ai.memory import ConversationStore
+from portfolio_ai.observability import record_event
 from portfolio_ai.prompt import build_system_prompt
 from portfolio_ai.rag.service import RagAnswer, RagService, RagServiceError
 from portfolio_ai.retrieval import RetrievedChunk, Retriever
@@ -46,7 +47,9 @@ class AssistantOrchestrator:
         key = f"{self._settings.retrieval_limit}:{query.strip().lower()}"
         cached = self._cache.get(key)
         if cached is not None:
+            record_event("cache", "retrieval", "hit", hits=len(cached))
             return cached
+        record_event("cache", "retrieval", "miss")
         retrieved = self._retriever.search(query, limit=self._settings.retrieval_limit)
         self._cache.set(key, retrieved)
         return retrieved

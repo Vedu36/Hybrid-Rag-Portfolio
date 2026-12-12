@@ -20,6 +20,8 @@ README.
 - [ADR 0004](adr/0004-agent-orchestration-memory.md) — LangGraph agent
   orchestration with signed session isolation, checkpoints, HITL, and durable
   memory.
+- [ADR 0005](adr/0005-realtime-operations-tracing.md) — bounded trace store,
+  SSE live operations feed, redaction, and optional Langfuse export.
 
 ## Planned documents
 
