@@ -205,8 +205,14 @@ def create_app(
                 classifier=IntentClassifier(),
                 resolver=RouteResolver(),
             )
+            # Production: when Supabase is configured, use Postgres checkpoints
+            # so agent state survives restarts and works across replicas.
+            # Local development without SUPABASE_DB_URL stays on SQLite.
+            checkpoint_backend = resolved.agent_checkpoint_backend
+            if resolved.supabase_db_url and checkpoint_backend == "sqlite":
+                checkpoint_backend = "postgres"
             checkpoint = CheckpointConfig(
-                backend=resolved.agent_checkpoint_backend,
+                backend=checkpoint_backend,
                 sqlite_path=resolved.agent_checkpoint_path,
                 postgres_dsn=resolved.agent_checkpoint_dsn or resolved.supabase_db_url,
             )
@@ -349,3 +355,15 @@ async def _reconcile_loop(service: RagService, interval_seconds: int) -> None:
 
 
 app = create_app()
+
+
+if __name__ == "__main__":
+    import os
+
+    import uvicorn
+
+    uvicorn.run(
+        "portfolio_ai.main:app",
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", "8000")),
+    )

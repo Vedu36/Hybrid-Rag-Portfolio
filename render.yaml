@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: portfolio-ai
+    env: docker
+    region: oregon
+    branch: main
+    dockerfile: Dockerfile
+    dockerContext: ./backend
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: SERVICE_TOKEN
+        generate: true
+      - key: CORS_ORIGINS
+        value: https://portfolio-hazel-eight-1ybkjl7fma.vercel.app
+      - key: AI_PROVIDER
+        value: groq
+      - key: AI_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: AI_MODEL
+        value: openai/gpt-oss-120b
+      - key: AGENT_ENABLED
+        value: "true"
+      - key: AGENT_CHECKPOINT_BACKEND
+        value: postgres
+      - key: OPS_ENABLED
+        value: "true"
+      - key: FEEDBACK_ENABLED
+        value: "true"
+    healthCheckPath: /v1/health
+    autoDeploy: true

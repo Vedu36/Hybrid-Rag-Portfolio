@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import ParseResult, urlparse
 
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_CONTENT_FILE = Path(__file__).resolve().parents[2] / "content" / "portfolio.json"
@@ -230,6 +230,17 @@ class Settings(BaseSettings):
             stripped = value.strip()
             if stripped:
                 return stripped
+        return value
+
+    @field_validator("agent_cookie_secure", mode="after")
+    @classmethod
+    def _default_cookie_secure(cls, value: bool, info: ValidationInfo) -> bool:
+        """Secure cookies are required in non-local environments so the browser
+        only sends the session cookie over HTTPS. Local development keeps False
+        so the dev site on http://localhost:3000 works without TLS."""
+        environment = info.data.get("environment", "local")
+        if not value and environment != "local":
+            return True
         return value
 
     @property
