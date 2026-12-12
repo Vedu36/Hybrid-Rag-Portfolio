@@ -242,9 +242,7 @@ async def test_different_args_are_each_executed() -> None:
 
 async def test_repeated_call_under_limit_still_dedups() -> None:
     counter = CountingTool()
-    executor = ToolExecutor(
-        {"count": counter}, max_calls=5, max_retries=0, max_chars=100
-    )
+    executor = ToolExecutor({"count": counter}, max_calls=5, max_retries=0, max_chars=100)
     calls: list[ToolCallRecord] = [
         {"name": "count", "args": {}},
         {"name": "count", "args": {}},

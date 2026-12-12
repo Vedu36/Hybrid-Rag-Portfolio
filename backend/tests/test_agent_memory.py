@@ -184,9 +184,7 @@ async def test_in_memory_store_semantic_search_returns_top_k() -> None:
 
 async def test_in_memory_store_soft_delete_is_idempotent() -> None:
     manager = _in_memory_manager()
-    item = await manager.remember(
-        ALICE, content="name: Ada", kind="name", dedup_key="profile:name"
-    )
+    item = await manager.remember(ALICE, content="name: Ada", kind="name", dedup_key="profile:name")
     assert await manager.forget(ALICE, item.id) is True
     assert await manager.forget(ALICE, item.id) is False
     assert await manager.recall(ALICE, "name") == []
@@ -194,9 +192,7 @@ async def test_in_memory_store_soft_delete_is_idempotent() -> None:
 
 async def test_in_memory_store_cross_session_delete_denied() -> None:
     manager = _in_memory_manager()
-    item = await manager.remember(
-        ALICE, content="name: Ada", kind="name", dedup_key="profile:name"
-    )
+    item = await manager.remember(ALICE, content="name: Ada", kind="name", dedup_key="profile:name")
     assert await manager.forget(BOB, item.id) is False
     assert (await manager.recall(ALICE, "name"))[0].id == item.id
 

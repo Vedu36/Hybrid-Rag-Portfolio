@@ -752,4 +752,3 @@ class InMemoryMemoryStore(MemoryStore):
                 "detail": detail,
             }
         )
-

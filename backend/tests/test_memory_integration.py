@@ -26,9 +26,7 @@ from portfolio_ai.agent.memory import MemoryItem
 from portfolio_ai.agent.repository import PostgresMemoryStore
 
 URL = os.environ.get("RAG_TEST_DATABASE_URL")
-MIGRATION = (
-    Path(__file__).resolve().parents[1] / "migrations" / "0002_agent_memory.sql"
-)
+MIGRATION = Path(__file__).resolve().parents[1] / "migrations" / "0002_agent_memory.sql"
 MARKER_SESSION = "11111111-1111-1111-1111-111111111111"
 
 pytestmark = pytest.mark.skipif(
@@ -52,9 +50,7 @@ def _cleanup() -> None:
             "delete from agent_memory_items where session_id = %s::uuid",
             (MARKER_SESSION,),
         )
-        conn.execute(
-            "delete from agent_sessions where id = %s::uuid", (MARKER_SESSION,)
-        )
+        conn.execute("delete from agent_sessions where id = %s::uuid", (MARKER_SESSION,))
 
 
 @pytest.fixture

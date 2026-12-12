@@ -193,9 +193,7 @@ class ToolExecutor:
             return results
         return await self._execute_with_dedup(calls)
 
-    async def _execute_with_dedup(
-        self, calls: Sequence[ToolCallRecord]
-    ) -> list[ToolResultRecord]:
+    async def _execute_with_dedup(self, calls: Sequence[ToolCallRecord]) -> list[ToolResultRecord]:
         """Execute calls, skipping repeated identical calls within the same turn.
 
         A repeated call to the same tool with identical arguments returns the
@@ -220,9 +218,7 @@ class ToolExecutor:
     def _call_key(call: ToolCallRecord) -> tuple[str, str]:
         name = str(call.get("name", ""))
         args = call.get("args")
-        canonical = (
-            json.dumps(args, sort_keys=True) if isinstance(args, dict) else json.dumps(args)
-        )
+        canonical = json.dumps(args, sort_keys=True) if isinstance(args, dict) else json.dumps(args)
         return (name, canonical)
 
     async def _execute_one(self, call: ToolCallRecord) -> ToolResultRecord:
