@@ -65,6 +65,8 @@ so configure Upstash for production.
 | `AI_API_KEY` | For Groq/OpenAI | Server-only provider key. |
 | `AI_MODEL` | Optional | Defaults per provider. |
 | `SUPABASE_DB_URL` | For RAG/agent/feedback | Postgres connection string. |
+| `RAG_RESUME_PATH` | For resume retrieval | Path to the resume PDF inside the container (`/app/resume.pdf`). |
+| `EMBEDDING_CACHE_DIR` | Optional | FastEmbed cache directory (`/app/.fastembed` in the image). |
 | `UPSTASH_REDIS_REST_URL` | Optional | Enables the shared HTTP cache. |
 | `UPSTASH_REDIS_REST_TOKEN` | Optional | Upstash REST token. |
 | `GROQ_API_KEY` | Optional | Faithfulness judge / strong-model routes. |
@@ -94,8 +96,11 @@ defaults.
    With the Supabase CLI, `supabase db push` after copying these files into its
    migrations directory is equivalent.
 3. Seed the corpus once with `POST /v1/rag/ingest` (service token required) or
-   let the GitHub reconciler run. The resume source is ingested from the
-   configured content file.
+   from the admin console (Integrations → Hybrid RAG). Nothing is retrievable
+   until this runs: an empty corpus makes every answer abstain. The resume
+   source is the PDF at `RAG_RESUME_PATH`; the GitHub source follows the
+   repository's own `github_username`. An ingestion run is a real write and can
+   take a minute or two on the first run.
 4. Set `SUPABASE_DB_URL` on the backend. When it is unset, the service runs with
    lexical retrieval, in-memory feedback, and no durable agent memory.
 
@@ -129,16 +134,50 @@ GROQ_API_KEY=...          # optional faithfulness judge
 
 ## 4. Backend container
 
-Build from `backend/` with Python 3.12:
+Run the container image directly, or use the Render blueprint in `render.yaml`
+(root of the repository: Docker runtime, Dockerfile `Dockerfile`, build context
+`backend/`, health check `/v1/health`).
+
+The image already contains what the service needs at runtime:
+
+- `content/portfolio.json` (site content and fallbacks)
+- `evals/rag_cases.json` (the `/v1/rag/evals` dataset)
+- `resume.pdf`, referenced by `RAG_RESUME_PATH=/app/resume.pdf`
+- the FastEmbed `bge-small-en-v1.5` model, downloaded at build time into
+  `EMBEDDING_CACHE_DIR=/app/.fastembed`
+
+Baking the model in avoids a ~130 MB download on the first request and keeps
+ingestion working when Hugging Face is unreachable from the runtime. Rebuild the
+image when `EMBEDDING_MODEL` changes.
+
+To build and run locally:
+
+```sh
+docker build -t portfolio-ai backend
+docker run --rm -p 8000:8000 --env-file backend/.env portfolio-ai
+```
+
+Without Docker, run from `backend/` with Python 3.12:
 
 ```sh
 uv sync --frozen
 uv run uvicorn portfolio_ai.main:app --host 0.0.0.0 --port 8000
 ```
 
+The container command reads `PORT` (Render and most hosts inject it) and falls
+back to `8000`.
+
 Health check: `GET /v1/health` (no token). Keep one process or scale stateless
 replicas; operations traces are per process and bounded. If you run multiple
 replicas, use Langfuse or a shared event service for a single timeline.
+
+The Postgres checkpointer, memory stores, and feedback store all use
+`SUPABASE_DB_URL`. When it is set, `AGENT_CHECKPOINT_BACKEND` defaults to
+`postgres`, so checkpoints survive redeploys and are shared across replicas.
+
+Pick the host region closest to the Supabase project. Retrieval issues several
+round trips per question, so a cross-continent pairing adds noticeable latency
+to every answer.
 
 Set a generous proxy read timeout (at least the SSE stream duration) and disable
 response buffering for `/v1/chat`, `/v1/agent/chat`, and `/v1/ops/stream`.
@@ -166,6 +205,20 @@ curl -fsS -H "X-Service-Token: $SERVICE_TOKEN" https://<backend>/v1/gateway/stat
 curl -fsS -H "X-Service-Token: $SERVICE_TOKEN" https://<backend>/v1/rag/status
 curl -fsS -H "X-Service-Token: $SERVICE_TOKEN" "https://<backend>/v1/rag/evals?generate=false&judge=false&k=5"
 ```
+
+`/v1/rag/status` must report `documents` greater than zero. If it reports zero
+the corpus was never seeded, and every answer abstains by design. Seed it once:
+
+```sh
+curl -fsS -X POST https://<backend>/v1/rag/ingest \
+  -H "X-Service-Token: $SERVICE_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"sources":["resume","github"],"force":true,"background":false}'
+```
+
+`background: true` (the default) returns immediately and keeps running; use
+`false` to see per-source errors such as a missing resume PDF or a GitHub rate
+limit.
 
 Then in the browser:
 

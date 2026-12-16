@@ -2,7 +2,7 @@ services:
   - type: web
     name: portfolio-ai
     env: docker
-    region: oregon
+    region: singapore
     branch: main
     dockerfile: Dockerfile
     dockerContext: ./backend
@@ -13,6 +13,8 @@ services:
         value: INFO
       - key: SERVICE_TOKEN
         generate: true
+      - key: AGENT_SESSION_SECRET
+        generate: true
       - key: CORS_ORIGINS
         value: https://portfolio-hazel-eight-1ybkjl7fma.vercel.app
       - key: AI_PROVIDER
@@ -21,6 +23,8 @@ services:
         value: https://api.groq.com/openai/v1
       - key: AI_MODEL
         value: openai/gpt-oss-120b
+      - key: RAG_RESUME_PATH
+        value: /app/resume.pdf
       - key: AGENT_ENABLED
         value: "true"
       - key: AGENT_CHECKPOINT_BACKEND

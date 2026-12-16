@@ -4,7 +4,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    PATH="/app/.venv/bin:$PATH"
+    PATH="/app/.venv/bin:$PATH" \
+    EMBEDDING_CACHE_DIR=/app/.fastembed
 
 WORKDIR /app
 
@@ -17,8 +18,16 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY src ./src
 COPY content ./content
-RUN uv sync --frozen --no-dev \
-    && chown -R appuser:appuser /app
+COPY evals ./evals
+COPY resume.pdf ./resume.pdf
+RUN uv sync --frozen --no-dev
+
+# Bake the local embedding model into the image. Without this the first RAG
+# request or ingestion run downloads ~130 MB from Hugging Face at runtime and
+# fails outright if the model host is unreachable.
+RUN python -c "from portfolio_ai.config import Settings; from portfolio_ai.rag.embeddings import build_embedding_provider; s = Settings(); p = build_embedding_provider(provider=s.embedding_provider, model=s.embedding_model, dimensions=s.embedding_dimensions, cache_dir=s.embedding_cache_dir); p.embed_query('warmup')"
+
+RUN chown -R appuser:appuser /app
 
 USER appuser
 
